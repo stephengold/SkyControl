@@ -112,6 +112,32 @@ public class TestAtmosphere {
     }
 
     /**
+     * Test the effects of multiple scattering in twilight.
+     */
+    @Test
+    public void testTwilight() {
+        final float exposure = 2f;
+        Vector3f sun = direction(-2f, 0f);
+
+        // Light scattered more than once still reaches the anti-solar sky.
+        Vector3f away = direction(3f, 180f);
+        ColorRGBA dusk = Atmosphere.skyColor(away, sun, 0f, exposure, null);
+        Assert.assertTrue(dusk.b > 0.1f);
+        Assert.assertTrue(dusk.r > 0.1f);
+
+        // The sky toward the set sun is still brighter and warmer.
+        Vector3f toward = direction(3f, 0f);
+        ColorRGBA glow = Atmosphere.skyColor(toward, sun, 0f, exposure, null);
+        Assert.assertTrue(glow.r > dusk.r);
+        Assert.assertTrue(glow.r > glow.b);
+
+        // It fades as the sun sinks.
+        sun = direction(-6f, 0f);
+        ColorRGBA later = Atmosphere.skyColor(away, sun, 0f, exposure, null);
+        Assert.assertTrue(later.b < dusk.b);
+    }
+
+    /**
      * Test the sky colors at various solar altitudes.
      */
     @Test

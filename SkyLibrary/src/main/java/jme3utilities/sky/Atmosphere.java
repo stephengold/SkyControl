@@ -28,6 +28,13 @@ package jme3utilities.sky;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Vector3f;
+import com.jme3.texture.Image;
+import com.jme3.texture.Texture;
+import com.jme3.texture.Texture2D;
+import com.jme3.texture.image.ColorSpace;
+import com.jme3.util.BufferUtils;
+import java.nio.ByteBuffer;
+import java.util.Arrays;
 import jme3utilities.Validate;
 
 /**
@@ -43,6 +50,13 @@ import jme3utilities.Validate;
  * It also computes (3) the transmittance along a finite path through the air,
  * for aerial perspective.
  * <p>
+ * Sky colors include an approximation of multiple scattering (Hillaire 2020,
+ * "A Scalable and Production Ready Sky and Atmosphere Rendering Technique").
+ * Two lookup tables (LUTs) are computed once, on first use: the transmittance
+ * from any point toward the top of the atmosphere, and the multiple-scattering
+ * contribution for any altitude and solar angle. The sky shaders sample the
+ * same tables, as textures.
+ * <p>
  * The sky and aerial-perspective computations are mirrored in
  * "Shaders/skies/atmosphere.glsllib". Keep the two consistent.
  */
@@ -54,6 +68,10 @@ final public class Atmosphere {
      * reciprocal of the display gamma
      */
     final private static double inverseGamma = 1.0 / 2.2;
+    /**
+     * reflectance of the ground, for multiple scattering
+     */
+    final private static double groundAlbedo = 0.3;
     /**
      * Mie extinction coefficient (scattering coefficient divided by a
      * single-scattering albedo of 0.9)
@@ -108,13 +126,30 @@ final public class Atmosphere {
      */
     final private static double[] rayleighBeta = {0.0058, 0.0135, 0.0331};
     /**
+     * width and height of the multiple-scattering LUT (texels, must match
+     * atmosphere.glsllib)
+     */
+    final private static int msLutSize = 32;
+    /**
+     * number of directions (a square) sampled per multiple-scattering texel
+     */
+    final private static int msNumDirections = 64;
+    /**
+     * number of integration steps per multiple-scattering direction
+     */
+    final private static int msNumSteps = 20;
+    /**
+     * width of the transmittance LUT (texels, must match atmosphere.glsllib)
+     */
+    final private static int tLutWidth = 256;
+    /**
+     * height of the transmittance LUT (texels, must match atmosphere.glsllib)
+     */
+    final private static int tLutHeight = 64;
+    /**
      * number of azimuths sampled for the horizon color
      */
     final private static int numHorizonSamples = 8;
-    /**
-     * number of light-march steps for sky colors
-     */
-    final private static int numLightSteps = 8;
     /**
      * number of integration steps along a segment, for aerial perspective
      */
@@ -127,6 +162,27 @@ final public class Atmosphere {
      * number of view-ray steps for sky colors
      */
     final private static int numViewSteps = 32;
+    // *************************************************************************
+    // fields
+
+    /**
+     * multiple-scattering LUT (RGB triples, row-major by altitude), or null
+     * if not yet computed
+     */
+    private static float[] msLut;
+    /**
+     * transmittance LUT (RGB triples, row-major by altitude), or null if not
+     * yet computed
+     */
+    private static float[] tLut;
+    /**
+     * multiple-scattering texture for the shaders, or null if not yet created
+     */
+    private static Texture2D msTexture;
+    /**
+     * transmittance texture for the shaders, or null if not yet created
+     */
+    private static Texture2D tTexture;
     // *************************************************************************
     // constructors
 
@@ -251,7 +307,8 @@ final public class Atmosphere {
         double[] d = clampedDirection(viewDirection);
         double[] rayleigh = new double[3];
         double[] mie = new double[3];
-        scatter(d, sunDirection, observerAltitude, rayleigh, mie);
+        double[] multi = new double[3];
+        scatter(d, sunDirection, observerAltitude, rayleigh, mie, multi);
 
         // Apply phase functions, as done in the fragment shader.
         double nu = d[0] * sunDirection.x + d[1] * sunDirection.y
@@ -261,7 +318,8 @@ final public class Atmosphere {
 
         float[] rgb = new float[3];
         for (int ch = 0; ch < 3; ++ch) {
-            double radiance = rayleigh[ch] * phaseR + mie[ch] * phaseM;
+            double radiance
+                    = rayleigh[ch] * phaseR + mie[ch] * phaseM + multi[ch];
             double mapped = 1.0 - Math.exp(-exposure * radiance);
             rgb[ch] = (float) Math.pow(mapped, inverseGamma);
         }
@@ -308,6 +366,35 @@ final public class Atmosphere {
         result.set(rgb[0], rgb[1], rgb[2], Constants.alphaMax);
 
         return result;
+    }
+    // *************************************************************************
+    // new methods exposed (package-private)
+
+    /**
+     * Access the multiple-scattering LUT as a texture, creating it on first
+     * use.
+     *
+     * @return the pre-existing instance (not null)
+     */
+    static synchronized Texture2D multiScatterTexture() {
+        if (msTexture == null) {
+            msTexture = createTexture(multiScatterLut(), msLutSize, msLutSize);
+            msTexture.setName("multi-scattering LUT");
+        }
+        return msTexture;
+    }
+
+    /**
+     * Access the transmittance LUT as a texture, creating it on first use.
+     *
+     * @return the pre-existing instance (not null)
+     */
+    static synchronized Texture2D transmittanceTexture() {
+        if (tTexture == null) {
+            tTexture = createTexture(transmittanceLut(), tLutWidth, tLutHeight);
+            tTexture.setName("transmittance LUT");
+        }
+        return tTexture;
     }
     // *************************************************************************
     // private methods
@@ -445,8 +532,9 @@ final public class Atmosphere {
     }
 
     /**
-     * Integrate single scattering of sunlight along a view ray, before
-     * applying the phase functions. This is mirrored in the vertex shader.
+     * Integrate scattering of sunlight along a view ray: single scattering,
+     * before applying the phase functions, plus isotropic multiple scattering.
+     * This is mirrored in the vertex shader.
      *
      * @param d the direction of view (from clampedDirection(), not null,
      * unaffected)
@@ -455,33 +543,31 @@ final public class Atmosphere {
      * @param observerAltitude the observer's height above sea level (in km)
      * @param storeRayleigh storage for the Rayleigh sums (not null, modified)
      * @param storeMie storage for the Mie sums (not null, modified)
+     * @param storeMulti storage for the multiple-scattering radiance (not
+     * null, modified)
      */
     private static void scatter(double[] d, Vector3f sunDirection,
-            float observerAltitude, double[] storeRayleigh,
-            double[] storeMie) {
-        double dx = d[0];
-        double dy = d[1];
-        double dz = d[2];
-
+            float observerAltitude, double[] storeRayleigh, double[] storeMie,
+            double[] storeMulti) {
         double r0 = groundRadius + observerAltitude;
-        double ds = distanceToTop(r0, dy) / numViewSteps;
+        double ds = distanceToTop(r0, d[1]) / numViewSteps;
         double[] odView = new double[3];
-        double[] odSun = new double[3];
         double[] density = new double[3];
-        double[] sumR = new double[3];
-        double[] sumM = new double[3];
+        double[] sunT = new double[3];
+        double[] psi = new double[3];
+        Arrays.fill(storeRayleigh, 0.0);
+        Arrays.fill(storeMie, 0.0);
+        Arrays.fill(storeMulti, 0.0);
 
         for (int i = 0; i < numViewSteps; ++i) {
             double t = (i + 0.5) * ds;
             // sample point, relative to the planet's center
-            double px = dx * t;
-            double py = r0 + dy * t;
-            double pz = dz * t;
+            double px = d[0] * t;
+            double py = r0 + d[1] * t;
+            double pz = d[2] * t;
             double r = Math.sqrt(px * px + py * py + pz * pz);
 
-            density[0] = 0.0;
-            density[1] = 0.0;
-            density[2] = 0.0;
+            Arrays.fill(density, 0.0);
             accumulateDensities(r - groundRadius, 1.0, density);
             for (int c = 0; c < 3; ++c) {
                 odView[c] += 0.5 * density[c] * ds;
@@ -489,16 +575,16 @@ final public class Atmosphere {
 
             double muSun = (px * sunDirection.x + py * sunDirection.y
                     + pz * sunDirection.z) / r;
-            if (!hitsGround(r, muSun)) {
-                opticalDepthToTop(r, muSun, numLightSteps, odSun);
-                for (int ch = 0; ch < 3; ++ch) {
-                    double tau = rayleighBeta[ch] * (odView[0] + odSun[0])
-                            + mieBetaExt * (odView[1] + odSun[1])
-                            + ozoneBeta[ch] * (odView[2] + odSun[2]);
-                    double transmit = Math.exp(-tau);
-                    sumR[ch] += density[0] * transmit * ds;
-                    sumM[ch] += density[1] * transmit * ds;
-                }
+            sunTransmittance(r, muSun, sunT);
+            sampleMultiScatter(r, muSun, psi);
+            for (int ch = 0; ch < 3; ++ch) {
+                double viewT = Math.exp(-extinction(odView, ch));
+                double weight = viewT * sunT[ch] * ds;
+                storeRayleigh[ch] += density[0] * weight;
+                storeMie[ch] += density[1] * weight;
+                double scattering = rayleighBeta[ch] * density[0]
+                        + mieBetaScatter * density[1];
+                storeMulti[ch] += scattering * psi[ch] * viewT * ds;
             }
 
             for (int c = 0; c < 3; ++c) {
@@ -507,8 +593,266 @@ final public class Atmosphere {
         }
 
         for (int ch = 0; ch < 3; ++ch) {
-            storeRayleigh[ch] = skySunIntensity * rayleighBeta[ch] * sumR[ch];
-            storeMie[ch] = skySunIntensity * mieBetaScatter * sumM[ch];
+            storeRayleigh[ch] *= skySunIntensity * rayleighBeta[ch];
+            storeMie[ch] *= skySunIntensity * mieBetaScatter;
+            storeMulti[ch] *= skySunIntensity;
         }
+    }
+
+    /**
+     * Create a linear, half-float RGB texture from the specified data.
+     *
+     * @param data RGB triples, row-major (not null, unaffected)
+     * @param width the width (in texels)
+     * @param height the height (in texels)
+     * @return a new texture
+     */
+    private static Texture2D createTexture(
+            float[] data, int width, int height) {
+        ByteBuffer buffer = BufferUtils.createByteBuffer(data.length * 2);
+        for (float value : data) {
+            buffer.putShort(FastMath.convertFloatToHalf(value));
+        }
+        buffer.flip();
+        Image image = new Image(Image.Format.RGB16F, width, height, buffer,
+                ColorSpace.Linear);
+        Texture2D result = new Texture2D(image);
+        result.setMagFilter(Texture.MagFilter.Bilinear);
+        result.setMinFilter(Texture.MinFilter.BilinearNoMipMaps);
+        result.setWrap(Texture.WrapMode.EdgeClamp);
+
+        return result;
+    }
+
+    /**
+     * Access the multiple-scattering LUT, computing it on first use. Each
+     * texel holds the multiple-scattering transfer (Psi_ms in Hillaire's
+     * paper) for unit sun illuminance: u = solar cosine, v = altitude.
+     *
+     * @return the pre-existing array (not null)
+     */
+    private static synchronized float[] multiScatterLut() {
+        if (msLut != null) {
+            return msLut;
+        }
+        transmittanceLut();
+
+        float[] result = new float[3 * msLutSize * msLutSize];
+        int side = (int) Math.round(Math.sqrt(msNumDirections));
+        double[] l2 = new double[3];
+        double[] fms = new double[3];
+        for (int j = 0; j < msLutSize; ++j) {
+            double altitude = (topRadius - groundRadius) * j / (msLutSize - 1);
+            double r = groundRadius + Math.max(altitude, 1e-3);
+            for (int i = 0; i < msLutSize; ++i) {
+                double muS = 2.0 * i / (msLutSize - 1) - 1.0;
+                Arrays.fill(l2, 0.0);
+                Arrays.fill(fms, 0.0);
+                for (int a = 0; a < side; ++a) {
+                    double cosTheta = 1.0 - 2.0 * (a + 0.5) / side;
+                    double sinTheta = Math.sqrt(1.0 - cosTheta * cosTheta);
+                    for (int b = 0; b < side; ++b) {
+                        double phi = 2.0 * Math.PI * (b + 0.5) / side;
+                        double[] dir = {sinTheta * Math.cos(phi), cosTheta,
+                            sinTheta * Math.sin(phi)};
+                        msIntegrate(r, muS, dir, l2, fms);
+                    }
+                }
+                int index = 3 * (j * msLutSize + i);
+                for (int ch = 0; ch < 3; ++ch) {
+                    double l2Avg = l2[ch] / (side * side);
+                    double fmsAvg = fms[ch] / (side * side);
+                    result[index + ch] = (float) (l2Avg / (1.0 - fmsAvg));
+                }
+            }
+        }
+        msLut = result;
+
+        return result;
+    }
+
+    /**
+     * Integrate second-order scattering and the transfer factor along one
+     * direction from a point, for the multiple-scattering LUT.
+     *
+     * @param r the point's distance from the planet's center (in km)
+     * @param muS the cosine of the sun's angle from the local vertical
+     * @param dir the direction of integration (unit vector, Y = local
+     * vertical, not null, unaffected)
+     * @param l2 the second-order luminance sums to augment (not null)
+     * @param fms the transfer sums to augment (not null)
+     */
+    private static void msIntegrate(
+            double r, double muS, double[] dir, double[] l2, double[] fms) {
+        double sinS = Math.sqrt(Math.max(1.0 - muS * muS, 0.0));
+        double mu = dir[1];
+        boolean ground = hitsGround(r, mu);
+        double length;
+        if (ground) {
+            double b = r * mu;
+            length = -b - Math.sqrt(Math.max(b * b - r * r
+                    + groundRadius * groundRadius, 0.0));
+        } else {
+            length = distanceToTop(r, mu);
+        }
+        double dt = length / msNumSteps;
+        final double isotropic = 1.0 / (4.0 * Math.PI);
+
+        double[] od = new double[3];
+        double[] density = new double[3];
+        double[] sunT = new double[3];
+        for (int k = 0; k < msNumSteps; ++k) {
+            double t = (k + 0.5) * dt;
+            double px = dir[0] * t;
+            double py = r + dir[1] * t;
+            double pz = dir[2] * t;
+            double rp = Math.sqrt(px * px + py * py + pz * pz);
+            Arrays.fill(density, 0.0);
+            accumulateDensities(rp - groundRadius, 1.0, density);
+            for (int c = 0; c < 3; ++c) {
+                od[c] += 0.5 * density[c] * dt;
+            }
+            // The sun lies in the X-Y plane.
+            double muSp = (px * sinS + py * muS) / rp;
+            sunTransmittance(rp, muSp, sunT);
+            for (int ch = 0; ch < 3; ++ch) {
+                double viewT = Math.exp(-extinction(od, ch));
+                double scattering = rayleighBeta[ch] * density[0]
+                        + mieBetaScatter * density[1];
+                l2[ch] += viewT * scattering * sunT[ch] * isotropic * dt;
+                fms[ch] += viewT * scattering * dt;
+            }
+            for (int c = 0; c < 3; ++c) {
+                od[c] += 0.5 * density[c] * dt;
+            }
+        }
+
+        if (ground) { // light reflected by a Lambertian ground
+            double px = dir[0] * length;
+            double py = r + dir[1] * length;
+            double pz = dir[2] * length;
+            double rg = Math.sqrt(px * px + py * py + pz * pz);
+            double muSg = (px * sinS + py * muS) / rg;
+            sunTransmittance(rg, muSg, sunT);
+            for (int ch = 0; ch < 3; ++ch) {
+                double viewT = Math.exp(-extinction(od, ch));
+                l2[ch] += viewT * sunT[ch] * Math.max(muSg, 0.0)
+                        * groundAlbedo / Math.PI;
+            }
+        }
+    }
+
+    /**
+     * Sample the multiple-scattering LUT with bilinear filtering.
+     *
+     * @param r the distance from the planet's center (in km)
+     * @param muS the cosine of the sun's angle from the local vertical
+     * @param storeResult storage for the result (not null, modified)
+     */
+    private static void sampleMultiScatter(
+            double r, double muS, double[] storeResult) {
+        double u = 0.5 + 0.5 * muS;
+        double v = (r - groundRadius) / (topRadius - groundRadius);
+        sampleBilinear(multiScatterLut(), msLutSize, msLutSize,
+                0.5 / msLutSize + u * (1.0 - 1.0 / msLutSize),
+                0.5 / msLutSize + v * (1.0 - 1.0 / msLutSize), storeResult);
+    }
+
+    /**
+     * Sample an RGB table like an edge-clamped, bilinear texture.
+     *
+     * @param data RGB triples, row-major (not null, unaffected)
+     * @param width the width (in texels)
+     * @param height the height (in texels)
+     * @param u the horizontal texture coordinate
+     * @param v the vertical texture coordinate
+     * @param storeResult storage for the result (not null, modified)
+     */
+    private static void sampleBilinear(float[] data, int width, int height,
+            double u, double v, double[] storeResult) {
+        double x = FastMath.clamp((float) (u * width - 0.5), 0f, width - 1);
+        double y = FastMath.clamp((float) (v * height - 0.5), 0f, height - 1);
+        int x0 = (int) Math.floor(x);
+        int y0 = (int) Math.floor(y);
+        int x1 = Math.min(x0 + 1, width - 1);
+        int y1 = Math.min(y0 + 1, height - 1);
+        double fx = x - x0;
+        double fy = y - y0;
+        for (int ch = 0; ch < 3; ++ch) {
+            double c00 = data[3 * (y0 * width + x0) + ch];
+            double c10 = data[3 * (y0 * width + x1) + ch];
+            double c01 = data[3 * (y1 * width + x0) + ch];
+            double c11 = data[3 * (y1 * width + x1) + ch];
+            storeResult[ch] = (c00 * (1.0 - fx) + c10 * fx) * (1.0 - fy)
+                    + (c01 * (1.0 - fx) + c11 * fx) * fy;
+        }
+    }
+
+    /**
+     * Look up the transmittance of sunlight to a point, which is zero if the
+     * ground blocks the sun.
+     *
+     * @param r the point's distance from the planet's center (in km)
+     * @param mu the cosine of the sun's angle from the local vertical
+     * @param storeResult storage for the result (not null, modified)
+     */
+    private static void sunTransmittance(
+            double r, double mu, double[] storeResult) {
+        if (hitsGround(r, mu)) {
+            Arrays.fill(storeResult, 0.0);
+            return;
+        }
+        double h = Math.sqrt(topRadius * topRadius
+                - groundRadius * groundRadius);
+        double rho = Math.sqrt(Math.max(r * r
+                - groundRadius * groundRadius, 0.0));
+        double d = distanceToTop(r, mu);
+        double dMin = topRadius - r;
+        double dMax = rho + h;
+        double xMu = (dMax > dMin) ? (d - dMin) / (dMax - dMin) : 0.0;
+        double xR = rho / h;
+        sampleBilinear(transmittanceLut(), tLutWidth, tLutHeight,
+                0.5 / tLutWidth + xMu * (1.0 - 1.0 / tLutWidth),
+                0.5 / tLutHeight + xR * (1.0 - 1.0 / tLutHeight),
+                storeResult);
+    }
+
+    /**
+     * Access the transmittance LUT, computing it on first use. It uses
+     * Bruneton's parameterization: u depends on the distance to the top of
+     * the atmosphere, v on the altitude. Only rays that miss the ground are
+     * represented.
+     *
+     * @return the pre-existing array (not null)
+     */
+    private static synchronized float[] transmittanceLut() {
+        if (tLut != null) {
+            return tLut;
+        }
+
+        float[] result = new float[3 * tLutWidth * tLutHeight];
+        double h = Math.sqrt(topRadius * topRadius
+                - groundRadius * groundRadius);
+        double[] od = new double[3];
+        for (int j = 0; j < tLutHeight; ++j) {
+            double rho = h * j / (tLutHeight - 1);
+            double r = Math.sqrt(rho * rho + groundRadius * groundRadius);
+            double dMin = topRadius - r;
+            double dMax = rho + h;
+            for (int i = 0; i < tLutWidth; ++i) {
+                double d = dMin + (dMax - dMin) * i / (tLutWidth - 1);
+                double mu = (d == 0.0) ? 1.0
+                        : (h * h - rho * rho - d * d) / (2.0 * r * d);
+                mu = Math.max(-1.0, Math.min(1.0, mu));
+                opticalDepthToTop(r, mu, numTransmittanceSteps, od);
+                int index = 3 * (j * tLutWidth + i);
+                for (int ch = 0; ch < 3; ++ch) {
+                    result[index + ch] = (float) Math.exp(-extinction(od, ch));
+                }
+            }
+        }
+        tLut = result;
+
+        return result;
     }
 }

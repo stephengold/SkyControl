@@ -40,6 +40,7 @@ varying vec2 skyTexCoord;
         varying vec3 atmViewDir;
         varying vec3 atmRayleigh;
         varying vec3 atmMie;
+        varying vec3 atmMulti;
 #endif
 
 #ifdef HAS_OBJECT0
@@ -134,10 +135,12 @@ void main(){
                 vec3 viewDir = atmClampedDirection(inPosition);
                 vec3 rayleigh;
                 vec3 mie;
-                atmScatter(viewDir, m_SunDirection, 0.0, rayleigh, mie);
+                vec3 multi;
+                atmScatter(viewDir, m_SunDirection, 0.0, rayleigh, mie, multi);
                 atmViewDir = viewDir;
                 atmRayleigh = rayleigh;
                 atmMie = mie;
+                atmMulti = multi;
         #endif
 
         gl_Position = g_WorldViewProjectionMatrix * vec4(inPosition, 1);

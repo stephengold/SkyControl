@@ -38,6 +38,7 @@ varying vec2 skyTexCoord;
         varying vec3 atmViewDir;
         varying vec3 atmRayleigh;
         varying vec3 atmMie;
+        varying vec3 atmMulti;
 #endif
 
 #ifdef HAS_STARS
@@ -102,7 +103,7 @@ void main() {
         vec4 color = mixColors(stars, objects);
 
         #ifdef HAS_ATMOSPHERE
-                vec4 clear = atmSkyColor(atmRayleigh, atmMie, atmViewDir,
+                vec4 clear = atmSkyColor(atmRayleigh, atmMie, atmMulti, atmViewDir,
                         m_SunDirection, m_SkyExposure);
         #else
                 vec4 clear = m_ClearColor;

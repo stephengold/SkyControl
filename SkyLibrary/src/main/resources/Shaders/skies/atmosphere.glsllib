@@ -33,6 +33,10 @@
  * mapping (atmSkyColor), so the sharp forward peak of Mie scattering around
  * the sun stays crisp even on a coarse dome mesh.
  *
+ * Two lookup tables, computed by jme3utilities.sky.Atmosphere and bound as
+ * m_TransmittanceLut and m_MultiScatterLut, provide the transmittance of
+ * sunlight and an approximation of multiple scattering (Hillaire 2020).
+ *
  * This model is mirrored in jme3utilities.sky.Atmosphere. Keep them consistent.
  * Lengths are in km; coefficients are per km.
  */
@@ -52,7 +56,13 @@ const float ATM_SUN_INTENSITY = 20.0;
 const float ATM_INVERSE_GAMMA = 1.0 / 2.2;
 const float ATM_PI = 3.14159265;
 const int ATM_VIEW_STEPS = 32;
-const int ATM_LIGHT_STEPS = 8;
+// LUT dimensions, which must match Atmosphere.java
+const float ATM_T_LUT_WIDTH = 256.0;
+const float ATM_T_LUT_HEIGHT = 64.0;
+const float ATM_MS_LUT_SIZE = 32.0;
+
+uniform sampler2D m_TransmittanceLut;
+uniform sampler2D m_MultiScatterLut;
 
 /*
  * Densities of air molecules, aerosols, and ozone (relative to their peak
@@ -87,18 +97,38 @@ bool atmHitsGround(float r, float mu) {
 }
 
 /*
- * Optical depths (air, aerosols, ozone) from radius r to the top of the
- * atmosphere, along a ray with vertical cosine mu.
+ * Transmittance of sunlight to radius r, from a direction with vertical cosine
+ * mu, looked up in the transmittance LUT (Bruneton's parameterization).
+ * Returns zero if the ground blocks the sun.
  */
-vec3 atmLightOpticalDepth(float r, float mu) {
-        float ds = atmDistanceToTop(r, mu) / float(ATM_LIGHT_STEPS);
-        vec3 od = vec3(0.0);
-        for (int i = 0; i < ATM_LIGHT_STEPS; ++i) {
-                float t = (float(i) + 0.5) * ds;
-                float ri = sqrt(r * r + t * t + 2.0 * r * mu * t);
-                od += atmDensities(ri - ATM_GROUND_RADIUS) * ds;
+vec3 atmSunTransmittance(float r, float mu) {
+        if (atmHitsGround(r, mu)) {
+                return vec3(0.0);
         }
-        return od;
+        float h = sqrt(ATM_TOP_RADIUS * ATM_TOP_RADIUS
+                - ATM_GROUND_RADIUS * ATM_GROUND_RADIUS);
+        float rho = sqrt(max(r * r - ATM_GROUND_RADIUS * ATM_GROUND_RADIUS, 0.0));
+        float d = atmDistanceToTop(r, mu);
+        float dMin = ATM_TOP_RADIUS - r;
+        float dMax = rho + h;
+        float xMu = (dMax > dMin) ? (d - dMin) / (dMax - dMin) : 0.0;
+        float xR = rho / h;
+        vec2 uv = vec2(0.5 / ATM_T_LUT_WIDTH + xMu * (1.0 - 1.0 / ATM_T_LUT_WIDTH),
+                       0.5 / ATM_T_LUT_HEIGHT + xR * (1.0 - 1.0 / ATM_T_LUT_HEIGHT));
+        return texture2D(m_TransmittanceLut, uv).rgb;
+}
+
+/*
+ * Multiple-scattering transfer for unit sun illuminance at radius r, with the
+ * sun at vertical cosine muS, looked up in the multiple-scattering LUT.
+ */
+vec3 atmMultiScatter(float r, float muS) {
+        float u = 0.5 + 0.5 * muS;
+        float v = clamp((r - ATM_GROUND_RADIUS)
+                / (ATM_TOP_RADIUS - ATM_GROUND_RADIUS), 0.0, 1.0);
+        vec2 uv = vec2(0.5 / ATM_MS_LUT_SIZE + u * (1.0 - 1.0 / ATM_MS_LUT_SIZE),
+                       0.5 / ATM_MS_LUT_SIZE + v * (1.0 - 1.0 / ATM_MS_LUT_SIZE));
+        return texture2D(m_MultiScatterLut, uv).rgb;
 }
 
 /*
@@ -115,20 +145,21 @@ vec3 atmClampedDirection(vec3 direction) {
 }
 
 /*
- * Integrate single scattering of sunlight along a view ray, before applying
- * the phase functions.
+ * Integrate scattering of sunlight along a view ray: single scattering,
+ * before applying the phase functions, plus isotropic multiple scattering.
  *
  * d: view direction from atmClampedDirection()
  * sunDir: unit vector toward the sun (+Y up)
  * observerAltitude: observer's height above sea level (km)
  */
 void atmScatter(vec3 d, vec3 sunDir, float observerAltitude,
-                out vec3 rayleigh, out vec3 mie) {
+                out vec3 rayleigh, out vec3 mie, out vec3 multi) {
         float r0 = ATM_GROUND_RADIUS + observerAltitude;
         float ds = atmDistanceToTop(r0, d.y) / float(ATM_VIEW_STEPS);
         vec3 odView = vec3(0.0);
         vec3 sumR = vec3(0.0);
         vec3 sumM = vec3(0.0);
+        vec3 sumMs = vec3(0.0);
 
         for (int i = 0; i < ATM_VIEW_STEPS; ++i) {
                 float t = (float(i) + 0.5) * ds;
@@ -137,22 +168,23 @@ void atmScatter(vec3 d, vec3 sunDir, float observerAltitude,
                 vec3 density = atmDensities(r - ATM_GROUND_RADIUS);
                 odView += 0.5 * density * ds;
 
+                vec3 viewT = exp(-(ATM_RAYLEIGH_BETA * odView.x
+                        + ATM_MIE_BETA_EXT * odView.y
+                        + ATM_OZONE_BETA * odView.z));
                 float muSun = dot(p, sunDir) / r;
-                if (!atmHitsGround(r, muSun)) {
-                        vec3 od = odView + atmLightOpticalDepth(r, muSun);
-                        vec3 tau = ATM_RAYLEIGH_BETA * od.x
-                                + ATM_MIE_BETA_EXT * od.y
-                                + ATM_OZONE_BETA * od.z;
-                        vec3 transmit = exp(-tau);
-                        sumR += density.x * transmit * ds;
-                        sumM += density.y * transmit * ds;
-                }
+                vec3 weight = viewT * atmSunTransmittance(r, muSun) * ds;
+                sumR += density.x * weight;
+                sumM += density.y * weight;
+                vec3 scattering = ATM_RAYLEIGH_BETA * density.x
+                        + ATM_MIE_BETA_SCATTER * density.y;
+                sumMs += scattering * atmMultiScatter(r, muSun) * viewT * ds;
 
                 odView += 0.5 * density * ds;
         }
 
         rayleigh = ATM_SUN_INTENSITY * ATM_RAYLEIGH_BETA * sumR;
         mie = ATM_SUN_INTENSITY * ATM_MIE_BETA_SCATTER * sumM;
+        multi = ATM_SUN_INTENSITY * sumMs;
 }
 
 const int ATM_SEGMENT_STEPS = 12;
@@ -202,11 +234,11 @@ float atmPhaseMie(float nu) {
  * RGB is divided by alpha, so that "over" compositing yields the sky color
  * plus the attenuated background.
  */
-vec4 atmSkyColor(vec3 rayleigh, vec3 mie, vec3 viewDir, vec3 sunDir,
-                 float exposure) {
+vec4 atmSkyColor(vec3 rayleigh, vec3 mie, vec3 multi, vec3 viewDir,
+                 vec3 sunDir, float exposure) {
         float nu = dot(normalize(viewDir), sunDir);
         vec3 radiance = rayleigh * atmPhaseRayleigh(nu)
-                + mie * atmPhaseMie(nu);
+                + mie * atmPhaseMie(nu) + multi;
         vec3 mapped = vec3(1.0) - exp(-exposure * radiance);
         vec3 color = pow(mapped, vec3(ATM_INVERSE_GAMMA));
 

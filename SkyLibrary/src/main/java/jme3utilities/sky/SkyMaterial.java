@@ -386,6 +386,10 @@ public class SkyMaterial extends SkyMaterialCore {
      */
     public void setSunDirection(Vector3f direction) {
         Validate.nonNull(direction, "direction");
+        if (getParam("TransmittanceLut") == null) {
+            setTexture("TransmittanceLut", Atmosphere.transmittanceTexture());
+            setTexture("MultiScatterLut", Atmosphere.multiScatterTexture());
+        }
         setVector3("SunDirection", direction.clone());
     }
     // *************************************************************************
