@@ -44,7 +44,8 @@ import jme3utilities.ui.InputMode;
  * application's main entry point is here.
  * <p>
  * Use the 'H' key to toggle HUD visibility. Use the 'Y' key to toggle
- * the physical sky and sunlight. Use the 'F1' key to edit hotkey bindings.
+ * the physical sky, sunlight, and aerial perspective. Use the 'F1' key to
+ * edit hotkey bindings.
  *
  * @author Stephen Gold sgold@sonic.net
  */

@@ -65,6 +65,7 @@ import jme3utilities.ViewPortListener;
 import jme3utilities.debug.Dumper;
 import jme3utilities.math.MyMath;
 import jme3utilities.math.MyVector3f;
+import jme3utilities.sky.AerialPerspectiveFilter;
 import jme3utilities.sky.CloudLayer;
 import jme3utilities.sky.FloorControl;
 import jme3utilities.sky.GlobeRenderer;
@@ -112,6 +113,10 @@ final class TestSkyControlRun
     // *************************************************************************
     // fields
 
+    /**
+     * aerial-perspective filter, enabled with the physical sky
+     */
+    private AerialPerspectiveFilter aerialFilter = null;
     /**
      * ambient light-source in the scene
      */
@@ -294,12 +299,14 @@ final class TestSkyControlRun
     }
 
     /**
-     * Toggle the physical sky and physical sunlight together.
+     * Toggle the physical sky, physical sunlight, and aerial perspective
+     * together.
      */
     void togglePhysical() {
         boolean newValue = !skyControl.getPhysicalSky();
         skyControl.setPhysicalSky(newValue);
         skyControl.setPhysicalSunlight(newValue);
+        aerialFilter.setEnabled(newValue);
         logger.log(Level.INFO, "physical sky and sunlight = {0}", newValue);
     }
 
@@ -347,6 +354,7 @@ final class TestSkyControlRun
         }
 
         // Add other filters to the main view port.
+        addAerialPerspective(viewPort);
         addBloom(viewPort);
         addCartoonEdges(viewPort);
     }
@@ -515,6 +523,28 @@ final class TestSkyControlRun
     }
     // *************************************************************************
     // private methods
+
+    /**
+     * Add an aerial-perspective filter (initially disabled) to a specified
+     * view port.
+     *
+     * @param viewPort (not null)
+     */
+    private void addAerialPerspective(ViewPort viewPort) {
+        assert viewPort != null;
+
+        this.aerialFilter = new AerialPerspectiveFilter(skyControl);
+        /*
+         * Exaggerate the haze, since the landscape is only a few hundred
+         * world units across: 1 world unit = 20 meters, which puts the
+         * horizon of the floor about 20 km away.
+         */
+        aerialFilter.setWorldScale(0.02f);
+        aerialFilter.setEnabled(skyControl.getPhysicalSky());
+        int numSamples = TestSkyControl.numSamples;
+        Heart.getFpp(viewPort, assetManager, numSamples)
+                .addFilter(aerialFilter);
+    }
 
     /**
      * Add a bloom filter to a specified view port.

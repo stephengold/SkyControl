@@ -40,8 +40,11 @@ import jme3utilities.Validate;
  * single scattering. Lengths are in kilometers and coefficients are per
  * kilometer, with sea-level values commonly used in real-time rendering.
  * <p>
- * The sky computation is mirrored in "Shaders/skies/atmosphere.glsllib". Keep
- * the two consistent.
+ * It also computes (3) the transmittance along a finite path through the air,
+ * for aerial perspective.
+ * <p>
+ * The sky and aerial-perspective computations are mirrored in
+ * "Shaders/skies/atmosphere.glsllib". Keep the two consistent.
  */
 final public class Atmosphere {
     // *************************************************************************
@@ -93,9 +96,9 @@ final public class Atmosphere {
      */
     final private static double topRadius = 6460.0;
     /**
-     * elevation angle for sampling the horizon color (radians)
+     * elevation angle for sampling horizon colors (radians)
      */
-    final private static float horizonElevation = 0.035f;
+    final public static float horizonElevation = 0.035f;
     /**
      * ozone absorption coefficients for the red, green, and blue channels
      */
@@ -112,6 +115,10 @@ final public class Atmosphere {
      * number of light-march steps for sky colors
      */
     final private static int numLightSteps = 8;
+    /**
+     * number of integration steps along a segment, for aerial perspective
+     */
+    final private static int numSegmentSteps = 12;
     /**
      * number of integration steps for transmittance
      */
@@ -130,6 +137,49 @@ final public class Atmosphere {
     }
     // *************************************************************************
     // new methods exposed
+
+    /**
+     * Calculate the fraction of light from a visible object that reaches an
+     * observer through the air in between, for aerial perspective. This is
+     * mirrored in atmSegmentTransmittance() in the shader library.
+     *
+     * @param viewDirection the direction from the observer to the object
+     * (unit vector, +Y up, not null, unaffected)
+     * @param distance the distance to the object (in km, &ge;0)
+     * @param observerAltitude the observer's height above sea level (in km,
+     * &ge;0, &lt;100)
+     * @param storeResult storage for the result (modified if not null)
+     * @return per-channel transmittance, each component between 0 and 1, with
+     * alpha=1 (either storeResult or a new instance)
+     */
+    public static ColorRGBA segmentTransmittance(Vector3f viewDirection,
+            float distance, float observerAltitude, ColorRGBA storeResult) {
+        Validate.nonNull(viewDirection, "view direction");
+        Validate.nonNegative(distance, "distance");
+        Validate.inRange(observerAltitude, "observer altitude", 0f, 99.9f);
+        ColorRGBA result
+                = (storeResult == null) ? new ColorRGBA() : storeResult;
+
+        double r0 = groundRadius + observerAltitude;
+        double ds = distance / numSegmentSteps;
+        double[] od = new double[3];
+        for (int i = 0; i < numSegmentSteps; ++i) {
+            double t = (i + 0.5) * ds;
+            double px = viewDirection.x * t;
+            double py = r0 + viewDirection.y * t;
+            double pz = viewDirection.z * t;
+            double r = Math.sqrt(px * px + py * py + pz * pz);
+            accumulateDensities(r - groundRadius, ds, od);
+        }
+
+        float[] rgb = new float[3];
+        for (int ch = 0; ch < 3; ++ch) {
+            rgb[ch] = (float) Math.exp(-extinction(od, ch));
+        }
+        result.set(rgb[0], rgb[1], rgb[2], Constants.alphaMax);
+
+        return result;
+    }
 
     /**
      * Calculate the average color of the sky just above the horizon, as seen

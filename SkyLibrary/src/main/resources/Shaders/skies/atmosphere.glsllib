@@ -155,6 +155,30 @@ void atmScatter(vec3 d, vec3 sunDir, float observerAltitude,
         mie = ATM_SUN_INTENSITY * ATM_MIE_BETA_SCATTER * sumM;
 }
 
+const int ATM_SEGMENT_STEPS = 12;
+
+/*
+ * Transmittance along a finite segment of a view ray, for aerial perspective:
+ * the fraction of light from the far end that reaches the observer.
+ *
+ * d: unit view direction (+Y up)
+ * distance: length of the segment (km, >=0)
+ * observerAltitude: observer's height above sea level (km)
+ */
+vec3 atmSegmentTransmittance(vec3 d, float distance, float observerAltitude) {
+        float r0 = ATM_GROUND_RADIUS + observerAltitude;
+        vec3 start = vec3(0.0, r0, 0.0);
+        float ds = distance / float(ATM_SEGMENT_STEPS);
+        vec3 od = vec3(0.0);
+        for (int i = 0; i < ATM_SEGMENT_STEPS; ++i) {
+                float t = (float(i) + 0.5) * ds;
+                float r = length(start + d * t);
+                od += atmDensities(r - ATM_GROUND_RADIUS) * ds;
+        }
+        return exp(-(ATM_RAYLEIGH_BETA * od.x + ATM_MIE_BETA_EXT * od.y
+                + ATM_OZONE_BETA * od.z));
+}
+
 float atmPhaseRayleigh(float nu) {
         return 3.0 / (16.0 * ATM_PI) * (1.0 + nu * nu);
 }

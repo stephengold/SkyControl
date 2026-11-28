@@ -79,6 +79,39 @@ public class TestAtmosphere {
     }
 
     /**
+     * Test the transmittance along horizontal paths near the ground.
+     */
+    @Test
+    public void testSegment() {
+        Vector3f view = direction(0f, 90f);
+
+        // No distance, no effect.
+        ColorRGBA t0 = Atmosphere.segmentTransmittance(view, 0f, 0f, null);
+        Assert.assertEquals(1f, t0.r, 1e-6f);
+        Assert.assertEquals(1f, t0.b, 1e-6f);
+
+        // At 20 km, blue light is lost most.
+        ColorRGBA t20 = Atmosphere.segmentTransmittance(view, 20f, 0f, null);
+        Assert.assertTrue(t20.b > 0f);
+        Assert.assertTrue(t20.b < t20.g);
+        Assert.assertTrue(t20.g < t20.r);
+        Assert.assertTrue(t20.r < 1f);
+        Assert.assertEquals(1f, t20.a, 0f);
+
+        // Farther is hazier, and thinner air is clearer.
+        ColorRGBA t60 = Atmosphere.segmentTransmittance(view, 60f, 0f, null);
+        Assert.assertTrue(t60.b < t20.b);
+        ColorRGBA high = Atmosphere.segmentTransmittance(view, 20f, 3f, null);
+        Assert.assertTrue(high.b > t20.b);
+
+        // A path to the top of the atmosphere matches transmittance().
+        float toTop = 1132.3f; // horizontal distance from the ground (km)
+        ColorRGBA all = Atmosphere.segmentTransmittance(view, toTop, 0f, null);
+        ColorRGBA ref = Atmosphere.transmittance(0f, 0f, null);
+        Assert.assertEquals(ref.r, all.r, 0.02f);
+    }
+
+    /**
      * Test the sky colors at various solar altitudes.
      */
     @Test
