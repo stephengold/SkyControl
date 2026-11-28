@@ -294,6 +294,15 @@ final class TestSkyControlRun
     }
 
     /**
+     * Toggle physical sunlight.
+     */
+    void togglePhysicalSunlight() {
+        boolean newValue = !skyControl.getPhysicalSunlight();
+        skyControl.setPhysicalSunlight(newValue);
+        logger.log(Level.INFO, "physical sunlight = {0}", newValue);
+    }
+
+    /**
      * Toggle the visibility of the HUD.
      */
     void toggleHud() {
