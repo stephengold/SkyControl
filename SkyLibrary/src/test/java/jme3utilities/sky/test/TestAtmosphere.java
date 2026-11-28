@@ -26,6 +26,8 @@
 package jme3utilities.sky.test;
 
 import com.jme3.math.ColorRGBA;
+import com.jme3.math.FastMath;
+import com.jme3.math.Vector3f;
 import jme3utilities.sky.Atmosphere;
 import org.junit.Assert;
 import org.junit.Test;
@@ -74,5 +76,76 @@ public class TestAtmosphere {
             Assert.assertTrue(t.g >= previous);
             previous = t.g;
         }
+    }
+
+    /**
+     * Test the sky colors at various solar altitudes.
+     */
+    @Test
+    public void testSkyColor() {
+        final float exposure = 2f;
+        Vector3f zenith = new Vector3f(0f, 1f, 0f);
+        final Vector3f horizonEast = direction(2f, 0f);
+        Vector3f horizonWest = direction(2f, 180f);
+
+        // Midday: a blue zenith and a paler horizon.
+        Vector3f sun = direction(45f, 0f);
+        ColorRGBA day = Atmosphere.skyColor(zenith, sun, 0f, exposure, null);
+        Assert.assertTrue(day.b > day.g);
+        Assert.assertTrue(day.g > day.r);
+        ColorRGBA hazy
+                = Atmosphere.skyColor(horizonWest, sun, 0f, exposure, null);
+        Assert.assertTrue(hazy.r > day.r);
+        Assert.assertTrue(hazy.b - hazy.r < day.b - day.r);
+
+        // Sunset: the horizon toward the sun is orange.
+        sun = direction(0f, 0f);
+        ColorRGBA glow
+                = Atmosphere.skyColor(horizonEast, sun, 0f, exposure, null);
+        Assert.assertTrue(glow.r > glow.g);
+        Assert.assertTrue(glow.g > glow.b);
+        ColorRGBA opposite
+                = Atmosphere.skyColor(horizonWest, sun, 0f, exposure, null);
+        Assert.assertTrue(glow.r > opposite.r);
+
+        // Deep night: black.
+        sun = direction(-30f, 0f);
+        ColorRGBA night = Atmosphere.skyColor(zenith, sun, 0f, exposure, null);
+        Assert.assertEquals(0f, night.r, 1e-3f);
+        Assert.assertEquals(0f, night.g, 1e-3f);
+        Assert.assertEquals(0f, night.b, 1e-3f);
+
+        // Exposure brightens the sky.
+        sun = direction(45f, 0f);
+        ColorRGBA bright
+                = Atmosphere.skyColor(zenith, sun, 0f, 2f * exposure, null);
+        Assert.assertTrue(bright.b > day.b);
+
+        // The horizon color lies between the darkest and brightest samples.
+        sun = direction(0f, 0f);
+        ColorRGBA average = Atmosphere.horizonColor(sun, 0f, exposure, null);
+        Assert.assertTrue(average.r < glow.r);
+        Assert.assertTrue(average.r > opposite.r);
+        Assert.assertEquals(1f, average.a, 0f);
+    }
+    // *************************************************************************
+    // private methods
+
+    /**
+     * Generate a unit vector with the specified elevation and azimuth.
+     *
+     * @param elevationDegrees the angle above the horizon (in degrees)
+     * @param azimuthDegrees the angle from +X toward +Z (in degrees)
+     * @return a new unit vector
+     */
+    private static Vector3f direction(
+            float elevationDegrees, float azimuthDegrees) {
+        float elevation = elevationDegrees * FastMath.DEG_TO_RAD;
+        float azimuth = azimuthDegrees * FastMath.DEG_TO_RAD;
+        float cos = FastMath.cos(elevation);
+        Vector3f result = new Vector3f(cos * FastMath.cos(azimuth),
+                FastMath.sin(elevation), cos * FastMath.sin(azimuth));
+
+        return result;
     }
 }

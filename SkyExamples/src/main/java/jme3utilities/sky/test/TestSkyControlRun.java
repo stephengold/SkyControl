@@ -294,12 +294,13 @@ final class TestSkyControlRun
     }
 
     /**
-     * Toggle physical sunlight.
+     * Toggle the physical sky and physical sunlight together.
      */
-    void togglePhysicalSunlight() {
-        boolean newValue = !skyControl.getPhysicalSunlight();
+    void togglePhysical() {
+        boolean newValue = !skyControl.getPhysicalSky();
+        skyControl.setPhysicalSky(newValue);
         skyControl.setPhysicalSunlight(newValue);
-        logger.log(Level.INFO, "physical sunlight = {0}", newValue);
+        logger.log(Level.INFO, "physical sky and sunlight = {0}", newValue);
     }
 
     /**

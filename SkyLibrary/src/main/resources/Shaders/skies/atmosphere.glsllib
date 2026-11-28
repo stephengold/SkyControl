@@ -1,0 +1,194 @@
+/*
+ Copyright (c) 2026 andreas
+
+ Redistribution and use in source and binary forms, with or without
+ modification, are permitted provided that the following conditions are met:
+    * Redistributions of source code must retain the above copyright
+      notice, this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above copyright
+      notice, this list of conditions and the following disclaimer in the
+      documentation and/or other materials provided with the distribution.
+    * Neither the name of the copyright holder nor the names of its contributors
+      may be used to endorse or promote products derived from this software
+      without specific prior written permission.
+
+ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+ WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+ DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+ FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+ SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+ CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ */
+
+/*
+ * Single-scattering model of Earth's clear-sky atmosphere, used by the dome
+ * shaders when the material's SunDirection parameter is set.
+ *
+ * The vertex shader integrates in-scattered sunlight along each view ray
+ * (atmScatter), and the fragment shader applies the phase functions and tone
+ * mapping (atmSkyColor), so the sharp forward peak of Mie scattering around
+ * the sun stays crisp even on a coarse dome mesh.
+ *
+ * This model is mirrored in jme3utilities.sky.Atmosphere. Keep them consistent.
+ * Lengths are in km; coefficients are per km.
+ */
+
+const float ATM_GROUND_RADIUS = 6360.0;
+const float ATM_TOP_RADIUS = 6460.0;
+const vec3 ATM_RAYLEIGH_BETA = vec3(0.0058, 0.0135, 0.0331);
+const float ATM_RAYLEIGH_SCALE_HEIGHT = 8.0;
+const float ATM_MIE_BETA_SCATTER = 0.003;
+const float ATM_MIE_BETA_EXT = 0.0033;
+const float ATM_MIE_SCALE_HEIGHT = 1.2;
+const float ATM_MIE_G = 0.8;
+const vec3 ATM_OZONE_BETA = vec3(0.00065, 0.00188, 0.00008);
+const float ATM_OZONE_CENTER = 25.0;
+const float ATM_OZONE_HALF_WIDTH = 15.0;
+const float ATM_SUN_INTENSITY = 20.0;
+const float ATM_INVERSE_GAMMA = 1.0 / 2.2;
+const float ATM_PI = 3.14159265;
+const int ATM_VIEW_STEPS = 32;
+const int ATM_LIGHT_STEPS = 8;
+
+/*
+ * Densities of air molecules, aerosols, and ozone (relative to their peak
+ * values) at the specified height above the ground.
+ */
+vec3 atmDensities(float altitude) {
+        float h = max(altitude, 0.0);
+        float ozone = 1.0 - abs(h - ATM_OZONE_CENTER) / ATM_OZONE_HALF_WIDTH;
+        return vec3(exp(-h / ATM_RAYLEIGH_SCALE_HEIGHT),
+                    exp(-h / ATM_MIE_SCALE_HEIGHT),
+                    max(ozone, 0.0));
+}
+
+/*
+ * Distance from radius r, along a ray whose cosine from the local vertical is
+ * mu, to the top of the atmosphere.
+ */
+float atmDistanceToTop(float r, float mu) {
+        float b = r * mu;
+        float discriminant = b * b - r * r + ATM_TOP_RADIUS * ATM_TOP_RADIUS;
+        return -b + sqrt(max(discriminant, 0.0));
+}
+
+/*
+ * Test whether a ray from radius r with vertical cosine mu hits the ground.
+ */
+bool atmHitsGround(float r, float mu) {
+        float b = r * mu;
+        float discriminant
+                = b * b - r * r + ATM_GROUND_RADIUS * ATM_GROUND_RADIUS;
+        return mu < 0.0 && discriminant >= 0.0;
+}
+
+/*
+ * Optical depths (air, aerosols, ozone) from radius r to the top of the
+ * atmosphere, along a ray with vertical cosine mu.
+ */
+vec3 atmLightOpticalDepth(float r, float mu) {
+        float ds = atmDistanceToTop(r, mu) / float(ATM_LIGHT_STEPS);
+        vec3 od = vec3(0.0);
+        for (int i = 0; i < ATM_LIGHT_STEPS; ++i) {
+                float t = (float(i) + 0.5) * ds;
+                float ri = sqrt(r * r + t * t + 2.0 * r * mu * t);
+                od += atmDensities(ri - ATM_GROUND_RADIUS) * ds;
+        }
+        return od;
+}
+
+/*
+ * Normalize a view direction, treating directions below the horizon as
+ * horizontal.
+ */
+vec3 atmClampedDirection(vec3 direction) {
+        vec3 d = vec3(direction.x, max(direction.y, 0.0), direction.z);
+        float len = length(d);
+        if (len < 1e-6) {
+                return vec3(1.0, 0.0, 0.0);
+        }
+        return d / len;
+}
+
+/*
+ * Integrate single scattering of sunlight along a view ray, before applying
+ * the phase functions.
+ *
+ * d: view direction from atmClampedDirection()
+ * sunDir: unit vector toward the sun (+Y up)
+ * observerAltitude: observer's height above sea level (km)
+ */
+void atmScatter(vec3 d, vec3 sunDir, float observerAltitude,
+                out vec3 rayleigh, out vec3 mie) {
+        float r0 = ATM_GROUND_RADIUS + observerAltitude;
+        float ds = atmDistanceToTop(r0, d.y) / float(ATM_VIEW_STEPS);
+        vec3 odView = vec3(0.0);
+        vec3 sumR = vec3(0.0);
+        vec3 sumM = vec3(0.0);
+
+        for (int i = 0; i < ATM_VIEW_STEPS; ++i) {
+                float t = (float(i) + 0.5) * ds;
+                vec3 p = vec3(0.0, r0, 0.0) + d * t;
+                float r = length(p);
+                vec3 density = atmDensities(r - ATM_GROUND_RADIUS);
+                odView += 0.5 * density * ds;
+
+                float muSun = dot(p, sunDir) / r;
+                if (!atmHitsGround(r, muSun)) {
+                        vec3 od = odView + atmLightOpticalDepth(r, muSun);
+                        vec3 tau = ATM_RAYLEIGH_BETA * od.x
+                                + ATM_MIE_BETA_EXT * od.y
+                                + ATM_OZONE_BETA * od.z;
+                        vec3 transmit = exp(-tau);
+                        sumR += density.x * transmit * ds;
+                        sumM += density.y * transmit * ds;
+                }
+
+                odView += 0.5 * density * ds;
+        }
+
+        rayleigh = ATM_SUN_INTENSITY * ATM_RAYLEIGH_BETA * sumR;
+        mie = ATM_SUN_INTENSITY * ATM_MIE_BETA_SCATTER * sumM;
+}
+
+float atmPhaseRayleigh(float nu) {
+        return 3.0 / (16.0 * ATM_PI) * (1.0 + nu * nu);
+}
+
+/*
+ * Cornette-Shanks phase function for Mie scattering.
+ */
+float atmPhaseMie(float nu) {
+        float g = ATM_MIE_G;
+        float gg = g * g;
+        float base = max(1.0 + gg - 2.0 * g * nu, 1e-4);
+        return 3.0 * (1.0 - gg) * (1.0 + nu * nu)
+                / (8.0 * ATM_PI * (2.0 + gg) * pow(base, 1.5));
+}
+
+/*
+ * Convert scattering sums to a sky color for compositing over stars.
+ *
+ * The result is tone mapped and gamma encoded, like SkyControl's other colors.
+ * Its alpha fades out as the sky darkens, so stars show through at dusk. The
+ * RGB is divided by alpha, so that "over" compositing yields the sky color
+ * plus the attenuated background.
+ */
+vec4 atmSkyColor(vec3 rayleigh, vec3 mie, vec3 viewDir, vec3 sunDir,
+                 float exposure) {
+        float nu = dot(normalize(viewDir), sunDir);
+        vec3 radiance = rayleigh * atmPhaseRayleigh(nu)
+                + mie * atmPhaseMie(nu);
+        vec3 mapped = vec3(1.0) - exp(-exposure * radiance);
+        vec3 color = pow(mapped, vec3(ATM_INVERSE_GAMMA));
+
+        float alpha = clamp(4.0 * max(color.r, max(color.g, color.b)), 0.0, 1.0);
+        if (alpha <= 0.0) {
+                return vec4(0.0);
+        }
+        return vec4(min(color / alpha, vec3(1.0)), alpha);
+}

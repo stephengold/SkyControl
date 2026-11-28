@@ -28,6 +28,7 @@ package jme3utilities.sky;
 import com.jme3.asset.AssetManager;
 import com.jme3.material.RenderState;
 import com.jme3.math.ColorRGBA;
+import com.jme3.math.Vector3f;
 import com.jme3.texture.Texture;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -54,6 +55,10 @@ import jme3utilities.Validate;
  * <p>
  * Horizon haze can be added to the material by invoking addHaze(); once added,
  * its color may be adjusted by invoking setHazeColor().
+ * <p>
+ * A physical sky (single scattering in Earth's atmosphere) replaces the clear
+ * color while a sun direction is set by invoking setSunDirection(). Its
+ * brightness may be adjusted by invoking setSkyExposure().
  *
  * @author Stephen Gold sgold@sonic.net
  */
@@ -66,6 +71,10 @@ public class SkyMaterial extends SkyMaterialCore {
      */
     final private static ColorRGBA defaultClearColor
             = new ColorRGBA(0.4f, 0.6f, 1f, Constants.alphaMax);
+    /**
+     * default exposure for the physical sky, matching the material definitions
+     */
+    final private static float defaultSkyExposure = 2f;
     /**
      * message logger for this class
      */
@@ -257,6 +266,32 @@ public class SkyMaterial extends SkyMaterialCore {
     }
 
     /**
+     * Return the exposure used to tone map the physical sky.
+     *
+     * @return the exposure (&gt;0)
+     */
+    public float getSkyExposure() {
+        float result;
+        if (getParam("SkyExposure") == null) {
+            result = defaultSkyExposure;
+        } else {
+            result = getFloat("SkyExposure");
+        }
+
+        return result;
+    }
+
+    /**
+     * Test whether the physical sky is enabled.
+     *
+     * @return true if enabled, otherwise false
+     */
+    public boolean isPhysicalSky() {
+        boolean result = getParam("SunDirection") != null;
+        return result;
+    }
+
+    /**
      * Return the upper limit on the number of cloud layers.
      *
      * @return maximum number of layers
@@ -286,6 +321,13 @@ public class SkyMaterial extends SkyMaterialCore {
          */
         RenderState additional = getAdditionalRenderState();
         additional.setBlendMode(RenderState.BlendMode.Alpha);
+    }
+
+    /**
+     * Disable the physical sky, reverting to the clear color.
+     */
+    public void removeSunDirection() {
+        clearParam("SunDirection");
     }
 
     /**
@@ -323,6 +365,28 @@ public class SkyMaterial extends SkyMaterialCore {
     public void setHazeColor(ColorRGBA newColor) {
         Validate.nonNull(newColor, "color");
         setColor("HazeColor", newColor.clone());
+    }
+
+    /**
+     * Alter the exposure used to tone map the physical sky.
+     *
+     * @param newExposure the desired exposure (&gt;0, default=2)
+     */
+    public void setSkyExposure(float newExposure) {
+        Validate.positive(newExposure, "exposure");
+        setFloat("SkyExposure", newExposure);
+    }
+
+    /**
+     * Enable the physical sky and alter the direction to the sun. The dome is
+     * assumed to be unrotated, with +Y at the zenith.
+     *
+     * @param direction the direction to the sun (unit vector, not null,
+     * unaffected)
+     */
+    public void setSunDirection(Vector3f direction) {
+        Validate.nonNull(direction, "direction");
+        setVector3("SunDirection", direction.clone());
     }
     // *************************************************************************
     // private methods

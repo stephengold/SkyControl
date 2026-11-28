@@ -30,6 +30,10 @@ MaterialDef dome66 {
     MaterialParameters {
         Color ClearColor
         Color ClearGlow
+        // direction to the sun, to enable the physical sky (see atmosphere.glsllib)
+        Vector3 SunDirection
+        // exposure for tone mapping the physical sky
+        Float SkyExposure : 2.0
         Vector2 TopCoord
 
         Texture2D StarsColorMap
@@ -119,6 +123,7 @@ MaterialDef dome66 {
 
     Technique {
         Defines {
+	    HAS_ATMOSPHERE : SunDirection
 	    HAS_STARS : StarsColorMap
 	    HAS_OBJECT0 : Object0ColorMap
 	    HAS_OBJECT1 : Object1ColorMap

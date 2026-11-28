@@ -44,7 +44,7 @@ import jme3utilities.ui.InputMode;
  * application's main entry point is here.
  * <p>
  * Use the 'H' key to toggle HUD visibility. Use the 'Y' key to toggle
- * physical sunlight. Use the 'F1' key to edit hotkey bindings.
+ * the physical sky and sunlight. Use the 'F1' key to edit hotkey bindings.
  *
  * @author Stephen Gold sgold@sonic.net
  */
@@ -213,7 +213,7 @@ final class TestSkyControl extends GuiApplication {
                     run.toggleHud();
                     return;
                 case "toggle physical":
-                    run.togglePhysicalSunlight();
+                    run.togglePhysical();
                     return;
                 default:
             }

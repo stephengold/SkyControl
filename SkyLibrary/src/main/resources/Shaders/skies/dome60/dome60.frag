@@ -28,8 +28,17 @@
  * fragment shader used by dome60.j3md
  */
 #import "Common/ShaderLib/GLSLCompat.glsllib"
+#import "Shaders/skies/atmosphere.glsllib"
 uniform vec4 m_ClearColor;
 varying vec2 skyTexCoord;
+
+#ifdef HAS_ATMOSPHERE
+        uniform vec3 m_SunDirection;
+        uniform float m_SkyExposure;
+        varying vec3 atmViewDir;
+        varying vec3 atmRayleigh;
+        varying vec3 atmMie;
+#endif
 
 #ifdef HAS_STARS
         uniform sampler2D m_StarsColorMap;
@@ -152,10 +161,22 @@ void main() {
 
         vec4 color = mixColors(stars, objects);
 
-        vec4 clear = m_ClearColor;
+        #ifdef HAS_ATMOSPHERE
+                vec4 clear = atmSkyColor(atmRayleigh, atmMie, atmViewDir,
+                        m_SunDirection, m_SkyExposure);
+        #else
+                vec4 clear = m_ClearColor;
+        #endif
 	#ifdef HAS_HAZE
                 vec4 haze = m_HazeColor;
-                haze.a *= texture2D(m_HazeAlphaMap, skyTexCoord).r;
+                float hazeAlpha = texture2D(m_HazeAlphaMap, skyTexCoord).r;
+                #ifdef HAS_ATMOSPHERE
+                        // Confine the haze to the horizon,
+                        // to preserve the physical sky's gradients.
+                        hazeAlpha *= hazeAlpha;
+                        hazeAlpha *= hazeAlpha;
+                #endif
+                haze.a *= hazeAlpha;
 	        clear = mixColors(clear, haze);
 	#endif
         color = mixColors(color, clear);
