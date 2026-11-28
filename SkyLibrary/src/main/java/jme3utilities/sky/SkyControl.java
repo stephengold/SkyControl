@@ -150,6 +150,11 @@ public class SkyControl extends SkyControlCore {
      */
     private boolean physicalSkyFlag = false;
     /**
+     * true if the physical sky is being rendered in the current update:
+     * enabled, with the Atmosphere lookup tables ready
+     */
+    private transient boolean physicalSkyActive = false;
+    /**
      * base color of the daytime sky: pale blue
      */
     private ColorRGBA colorDay
@@ -365,12 +370,19 @@ public class SkyControl extends SkyControlCore {
      * atmosphere, and the colors of the horizon haze, the bottom dome, the
      * viewport backgrounds, and (at twilight) the clouds are derived from the
      * sky near the horizon. The horizon haze is confined closer to the horizon.
+     * <p>
+     * Enabling it starts computing the Atmosphere lookup tables on a
+     * background thread, if necessary. Until they're ready (a fraction of a
+     * second), the daytime clear-sky color continues to be used.
      *
      * @param newValue true for a physical sky, false for the daytime clear-sky
      * color (default=false)
      */
     public void setPhysicalSky(boolean newValue) {
         this.physicalSkyFlag = newValue;
+        if (newValue) {
+            Atmosphere.precompute();
+        }
     }
 
     /**
@@ -706,7 +718,17 @@ public class SkyControl extends SkyControlCore {
         clearColor.a = FastMath.saturate(1f + sunDirection.y / limitOfTwilight);
         SkyMaterial topMaterial = getTopMaterial();
         topMaterial.setClearColor(clearColor);
+        /*
+         * Render the physical sky only once its lookup tables are ready,
+         * so the render thread never waits for them. A de-serialized control
+         * may not have started computing them yet.
+         */
+        this.physicalSkyActive = false;
         if (physicalSkyFlag) {
+            Atmosphere.precompute();
+            this.physicalSkyActive = Atmosphere.isPrecomputed();
+        }
+        if (physicalSkyActive) {
             topMaterial.setSunDirection(sunDirection);
         } else if (topMaterial.isPhysicalSky()) {
             topMaterial.removeSunDirection();
@@ -977,7 +999,7 @@ public class SkyControl extends SkyControlCore {
             ColorRGBA nightFloor) {
         SkyMaterial topMaterial = getTopMaterial();
         ColorRGBA result = baseColor;
-        if (physicalSkyFlag) {
+        if (physicalSkyActive) {
             float exposure = topMaterial.getSkyExposure();
             result = Atmosphere.horizonColor(
                     sunDirection, observerAltitude, exposure, null);

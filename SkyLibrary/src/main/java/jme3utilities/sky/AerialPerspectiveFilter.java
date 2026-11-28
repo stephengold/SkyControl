@@ -228,6 +228,19 @@ public class AerialPerspectiveFilter extends Filter {
             altitude = maxAltitude;
         }
         camera.getViewProjectionMatrix().invert(inverseVp);
+        material.setVector3("CameraPosition", location);
+        material.setMatrix4("InverseViewProjection", inverseVp);
+        material.setFloat("ObserverAltitude", altitude);
+        /*
+         * Until the Atmosphere lookup tables are ready, pass the scene
+         * through unchanged (zero path length means full transmittance)
+         * rather than wait for them on the render thread.
+         */
+        Atmosphere.precompute();
+        if (!Atmosphere.isPrecomputed()) {
+            material.setFloat("WorldScale", 0f);
+            return;
+        }
 
         skyControl.getSunAndStars().sunDirection(sunDirection);
         float exposure = skyControl.getSkyExposure();
@@ -242,11 +255,8 @@ public class AerialPerspectiveFilter extends Filter {
             updateHorizonColors(exposure, background);
         }
 
-        material.setVector3("CameraPosition", location);
         material.setParam(
                 "HorizonColors", VarType.Vector3Array, horizonColors);
-        material.setMatrix4("InverseViewProjection", inverseVp);
-        material.setFloat("ObserverAltitude", altitude);
         material.setVector3("SunHorizontal", sunHorizontal);
         material.setFloat("WorldScale", worldScale);
     }

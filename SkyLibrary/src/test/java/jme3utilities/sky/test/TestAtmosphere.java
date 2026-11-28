@@ -207,4 +207,22 @@ public class TestAtmosphere {
 
         return result;
     }
+
+    /**
+     * Test that sky colors are available while, and after, the lookup tables
+     * are computed on a background thread.
+     */
+    @Test
+    public void testPrecompute() {
+        Atmosphere.precompute();
+        Atmosphere.precompute(); // a second invocation should have no effect
+
+        Vector3f up = new Vector3f(0f, 1f, 0f);
+        Vector3f sun = new Vector3f(0f, 0.8f, 0.6f);
+        float exposure = 2f;
+        ColorRGBA zenith = Atmosphere.skyColor(up, sun, 0f, exposure, null);
+        Assert.assertTrue(zenith.b > zenith.r);
+        Assert.assertTrue(zenith.b > 0f && zenith.b <= 1f);
+        Assert.assertTrue(Atmosphere.isPrecomputed());
+    }
 }

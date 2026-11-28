@@ -35,6 +35,7 @@ import com.jme3.texture.image.ColorSpace;
 import com.jme3.util.BufferUtils;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
+import java.util.concurrent.atomic.AtomicBoolean;
 import jme3utilities.Validate;
 
 /**
@@ -52,10 +53,12 @@ import jme3utilities.Validate;
  * <p>
  * Sky colors include an approximation of multiple scattering (Hillaire 2020,
  * "A Scalable and Production Ready Sky and Atmosphere Rendering Technique").
- * Two lookup tables (LUTs) are computed once, on first use: the transmittance
- * from any point toward the top of the atmosphere, and the multiple-scattering
- * contribution for any altitude and solar angle. The sky shaders sample the
- * same tables, as textures.
+ * Two lookup tables (LUTs) are computed once: the transmittance from any point
+ * toward the top of the atmosphere, and the multiple-scattering contribution
+ * for any altitude and solar angle. The sky shaders sample the same tables, as
+ * textures. {@link #precompute()} computes them on a background thread;
+ * otherwise they're computed on first use. SkyControl starts the background
+ * computation when its physical sky is first enabled.
  * <p>
  * The sky and aerial-perspective computations are mirrored in
  * "Shaders/skies/atmosphere.glsllib". Keep the two consistent.
@@ -167,14 +170,14 @@ final public class Atmosphere {
 
     /**
      * multiple-scattering LUT (RGB triples, row-major by altitude), or null
-     * if not yet computed
+     * if not yet computed (volatile so isPrecomputed() needn't lock)
      */
-    private static float[] msLut;
+    private static volatile float[] msLut;
     /**
      * transmittance LUT (RGB triples, row-major by altitude), or null if not
      * yet computed
      */
-    private static float[] tLut;
+    private static volatile float[] tLut;
     /**
      * multiple-scattering texture for the shaders, or null if not yet created
      */
@@ -183,6 +186,11 @@ final public class Atmosphere {
      * transmittance texture for the shaders, or null if not yet created
      */
     private static Texture2D tTexture;
+    /**
+     * true once precompute() has started its thread
+     */
+    final private static AtomicBoolean precomputeStarted
+            = new AtomicBoolean(false);
     // *************************************************************************
     // constructors
 
@@ -193,6 +201,46 @@ final public class Atmosphere {
     }
     // *************************************************************************
     // new methods exposed
+
+    /**
+     * Test whether the lookup tables are ready, so that sky colors and the
+     * LUT textures are available without waiting.
+     *
+     * @return true if both tables have been computed, otherwise false
+     */
+    public static boolean isPrecomputed() {
+        // The multiple-scattering LUT is computed after the transmittance LUT.
+        boolean result = msLut != null;
+        return result;
+    }
+
+    /**
+     * Start computing the lookup tables on a low-priority daemon thread, if
+     * they aren't already computed or being computed. Has no effect after the
+     * first invocation. A thread that needs a table before it's finished waits
+     * only for the remainder of the work; use {@link #isPrecomputed()} to
+     * avoid waiting.
+     */
+    public static void precompute() {
+        // Don't synchronize on the class: the LUT computation holds that lock.
+        if (!precomputeStarted.compareAndSet(false, true)) {
+            return;
+        }
+        /*
+         * If the thread fails, the tables remain null and are computed
+         * on first use instead.
+         */
+        Runnable task = new Runnable() {
+            @Override
+            public void run() {
+                multiScatterLut(); // also computes the transmittance LUT
+            }
+        };
+        Thread thread = new Thread(task, "Atmosphere LUTs");
+        thread.setDaemon(true);
+        thread.setPriority(Thread.MIN_PRIORITY);
+        thread.start();
+    }
 
     /**
      * Calculate the fraction of light from a visible object that reaches an
