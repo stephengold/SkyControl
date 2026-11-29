@@ -33,9 +33,6 @@ import jme3utilities.math.MyMath;
  * Color utilities for SkyControl's physical lighting.
  */
 final class PhysicalLight {
-    // *************************************************************************
-    // constants
-
     /**
      * weight of the horizon sky color in the cloud color
      */
@@ -44,16 +41,12 @@ final class PhysicalLight {
      * weight of the direct sunlight in the cloud color
      */
     final private static float cloudsSunWeight = 0.7f;
-    // *************************************************************************
-    // constructors
 
     /**
      * A private constructor to inhibit instantiation of this class.
      */
     private PhysicalLight() {
     }
-    // *************************************************************************
-    // new methods exposed
 
     /**
      * Attenuate light from a celestial object by the atmosphere.
@@ -65,10 +58,8 @@ final class PhysicalLight {
      * @param observerAltitude the observer's height above sea level (in km)
      * @return a new color with alpha=1
      */
-    static ColorRGBA attenuate(
-            ColorRGBA color, float sineAltitude, float observerAltitude) {
-        ColorRGBA result = Atmosphere.transmittance(
-                sineAltitude, observerAltitude, null);
+    static ColorRGBA attenuate(ColorRGBA color, float sineAltitude, float observerAltitude) {
+        ColorRGBA result = Atmosphere.transmittance(sineAltitude, observerAltitude, null);
         result.r *= color.r;
         result.g *= color.g;
         result.b *= color.b;
@@ -83,8 +74,7 @@ final class PhysicalLight {
      * @return the sum
      */
     static float brightness(ColorRGBA color) {
-        float result = color.r + color.g + color.b;
-        return result;
+        return color.r + color.g + color.b;
     }
 
     /**
@@ -102,10 +92,8 @@ final class PhysicalLight {
         float r = cloudsSkyWeight * skyColor.r + cloudsSunWeight * sunlight.r;
         float g = cloudsSkyWeight * skyColor.g + cloudsSunWeight * sunlight.g;
         float b = cloudsSkyWeight * skyColor.b + cloudsSunWeight * sunlight.b;
-        ColorRGBA result = new ColorRGBA(FastMath.saturate(r),
-                FastMath.saturate(g), FastMath.saturate(b), Constants.alphaMax);
 
-        return result;
+        return new ColorRGBA(FastMath.saturate(r), FastMath.saturate(g), FastMath.saturate(b), Constants.alphaMax);
     }
 
     /**
@@ -116,10 +104,9 @@ final class PhysicalLight {
      * @return a new color with alpha=1
      */
     static ColorRGBA max(ColorRGBA color1, ColorRGBA color2) {
-        ColorRGBA result = new ColorRGBA(Math.max(color1.r, color2.r),
+        return new ColorRGBA(Math.max(color1.r, color2.r),
                 Math.max(color1.g, color2.g), Math.max(color1.b, color2.b),
                 Constants.alphaMax);
-        return result;
     }
 
     /**
@@ -132,8 +119,7 @@ final class PhysicalLight {
         float max = MyMath.max(color.r, color.g, color.b);
         ColorRGBA result;
         if (max > 0f) {
-            result = new ColorRGBA(color.r / max, color.g / max,
-                    color.b / max, Constants.alphaMax);
+            result = new ColorRGBA(color.r / max, color.g / max,color.b / max, Constants.alphaMax);
         } else {
             result = new ColorRGBA(1f, 0f, 0f, Constants.alphaMax);
         }

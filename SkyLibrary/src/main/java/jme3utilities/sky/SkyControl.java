@@ -261,7 +261,7 @@ public class SkyControl extends SkyControlCore {
      *
      * @return true if physical, false if using the daytime clear-sky color
      */
-    public boolean getPhysicalSky() {
+    public boolean isPhysicalSky() {
         return physicalSkyFlag;
     }
 
@@ -280,13 +280,13 @@ public class SkyControl extends SkyControlCore {
      *
      * @return true if physical, false if using fixed colors and heuristics
      */
-    public boolean getPhysicalSunlight() {
+    public boolean isPhysicalSunlight() {
         return physicalLightFlag;
     }
 
     /**
-     * Return the intensity of sunlight above the atmosphere, which is used
-     * only when physical sunlight is enabled.
+     * Return the intensity of sunlight above the atmosphere.
+     * Only used when physical sunlight is enabled.
      *
      * @return the intensity (&ge;0)
      */
@@ -615,8 +615,7 @@ public class SkyControl extends SkyControlCore {
         InputCapsule ic = importer.getCapsule(this);
 
         this.cloudModulationFlag = ic.readBoolean("cloudModulationFlag", false);
-        this.physicalLightFlag
-                = ic.readBoolean("physicalSunlightFlag", false);
+        this.physicalLightFlag = ic.readBoolean("physicalSunlightFlag", false);
         this.physicalSkyFlag = ic.readBoolean("physicalSkyFlag", false);
         this.colorDay = (ColorRGBA) ic.readSavable(
                 "colorDay", new ColorRGBA(0.4f, 0.6f, 1f, Constants.alphaMax));
@@ -762,8 +761,7 @@ public class SkyControl extends SkyControlCore {
                 = (moonDirection == null) ? -1f : moonDirection.y;
         ColorRGBA sunTransmit = null;
         if (physicalLightFlag) {
-            sunTransmit = Atmosphere.transmittance(
-                    sineSolarAltitude, observerAltitude, null);
+            sunTransmit = Atmosphere.transmittance(sineSolarAltitude, observerAltitude, null);
         }
         updateObjectColors(sineSolarAltitude, sineLunarAltitude, sunTransmit);
 
@@ -855,7 +853,6 @@ public class SkyControl extends SkyControlCore {
             main = direct.mult(transmit);
             main.a = Constants.alphaMax;
             main.clamp(); // so that slack (below) remains non-negative
-
         } else if (sunUp) {
             /*
              * By day, the main light has the base color, modulated by

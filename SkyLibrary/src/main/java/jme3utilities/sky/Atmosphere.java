@@ -64,9 +64,6 @@ import jme3utilities.Validate;
  * "Shaders/skies/atmosphere.glsllib". Keep the two consistent.
  */
 final public class Atmosphere {
-    // *************************************************************************
-    // constants
-
     /**
      * reciprocal of the display gamma
      */
@@ -165,8 +162,6 @@ final public class Atmosphere {
      * number of view-ray steps for sky colors
      */
     final private static int numViewSteps = 32;
-    // *************************************************************************
-    // fields
 
     /**
      * multiple-scattering LUT (RGB triples, row-major by altitude), or null
@@ -186,21 +181,17 @@ final public class Atmosphere {
      * transmittance texture for the shaders, or null if not yet created
      */
     private static Texture2D tTexture;
+
     /**
      * true once precompute() has started its thread
      */
-    final private static AtomicBoolean precomputeStarted
-            = new AtomicBoolean(false);
-    // *************************************************************************
-    // constructors
+    final private static AtomicBoolean precomputeStarted = new AtomicBoolean(false);
 
     /**
      * A private constructor to inhibit instantiation of this class.
      */
     private Atmosphere() {
     }
-    // *************************************************************************
-    // new methods exposed
 
     /**
      * Test whether the lookup tables are ready, so that sky colors and the
@@ -210,8 +201,7 @@ final public class Atmosphere {
      */
     public static boolean isPrecomputed() {
         // The multiple-scattering LUT is computed after the transmittance LUT.
-        boolean result = msLut != null;
-        return result;
+        return msLut != null;
     }
 
     /**
@@ -231,7 +221,6 @@ final public class Atmosphere {
          * on first use instead.
          */
         Runnable task = new Runnable() {
-            @Override
             public void run() {
                 multiScatterLut(); // also computes the transmittance LUT
             }
@@ -298,10 +287,8 @@ final public class Atmosphere {
      * @return a display color with alpha=1 (either storeResult or a new
      * instance)
      */
-    public static ColorRGBA horizonColor(Vector3f sunDirection,
-            float observerAltitude, float exposure, ColorRGBA storeResult) {
-        ColorRGBA result
-                = (storeResult == null) ? new ColorRGBA() : storeResult;
+    public static ColorRGBA horizonColor(Vector3f sunDirection, float observerAltitude, float exposure, ColorRGBA storeResult) {
+        ColorRGBA result = (storeResult == null) ? new ColorRGBA() : storeResult;
 
         float cosElevation = FastMath.cos(horizonElevation);
         float sinElevation = FastMath.sin(horizonElevation);
@@ -312,10 +299,8 @@ final public class Atmosphere {
         float b = 0f;
         for (int i = 0; i < numHorizonSamples; ++i) {
             float azimuth = FastMath.TWO_PI * i / numHorizonSamples;
-            direction.set(cosElevation * FastMath.cos(azimuth), sinElevation,
-                    cosElevation * FastMath.sin(azimuth));
-            skyColor(direction, sunDirection, observerAltitude, exposure,
-                    sample);
+            direction.set(cosElevation * FastMath.cos(azimuth), sinElevation,cosElevation * FastMath.sin(azimuth));
+            skyColor(direction, sunDirection, observerAltitude, exposure, sample);
             r += sample.r;
             g += sample.g;
             b += sample.b;
@@ -349,8 +334,7 @@ final public class Atmosphere {
         Validate.nonNull(sunDirection, "sun direction");
         Validate.inRange(observerAltitude, "observer altitude", 0f, 99.9f);
         Validate.positive(exposure, "exposure");
-        ColorRGBA result
-                = (storeResult == null) ? new ColorRGBA() : storeResult;
+        ColorRGBA result = (storeResult == null) ? new ColorRGBA() : storeResult;
 
         double[] d = clampedDirection(viewDirection);
         double[] rayleigh = new double[3];
@@ -388,12 +372,10 @@ final public class Atmosphere {
      * @return per-channel transmittance, each component between 0 and 1, with
      * alpha=1 (either storeResult or a new instance)
      */
-    public static ColorRGBA transmittance(float sineAltitude,
-            float observerAltitude, ColorRGBA storeResult) {
+    public static ColorRGBA transmittance(float sineAltitude, float observerAltitude, ColorRGBA storeResult) {
         Validate.inRange(sineAltitude, "sine of altitude", -1f, 1f);
         Validate.inRange(observerAltitude, "observer altitude", 0f, 99.9f);
-        ColorRGBA result
-                = (storeResult == null) ? new ColorRGBA() : storeResult;
+        ColorRGBA result = (storeResult == null) ? new ColorRGBA() : storeResult;
 
         double r0 = groundRadius + observerAltitude;
         double mu = sineAltitude;
@@ -415,8 +397,6 @@ final public class Atmosphere {
 
         return result;
     }
-    // *************************************************************************
-    // new methods exposed (package-private)
 
     /**
      * Access the multiple-scattering LUT as a texture, creating it on first
@@ -444,8 +424,6 @@ final public class Atmosphere {
         }
         return tTexture;
     }
-    // *************************************************************************
-    // private methods
 
     /**
      * Accumulate the densities of the constituents at the specified altitude.
@@ -455,8 +433,7 @@ final public class Atmosphere {
      * @param storeResult the optical depths to augment (Rayleigh, Mie, ozone;
      * not null, modified)
      */
-    private static void accumulateDensities(
-            double altitude, double weight, double[] storeResult) {
+    private static void accumulateDensities(double altitude, double weight, double[] storeResult) {
         double h = Math.max(altitude, 0.0);
         storeResult[0] += Math.exp(-h / rayleighScaleHeight) * weight;
         storeResult[1] += Math.exp(-h / mieScaleHeight) * weight;
@@ -496,9 +473,7 @@ final public class Atmosphere {
     private static double distanceToTop(double r, double mu) {
         double b = r * mu;
         double discriminant = b * b - r * r + topRadius * topRadius;
-        double result = -b + Math.sqrt(Math.max(discriminant, 0.0));
-
-        return result;
+        return -b + Math.sqrt(Math.max(discriminant, 0.0));
     }
 
     /**
@@ -510,9 +485,7 @@ final public class Atmosphere {
      * @return the optical thickness (&ge;0)
      */
     private static double extinction(double[] od, int channel) {
-        double result = rayleighBeta[channel] * od[0] + mieBetaExt * od[1]
-                + ozoneBeta[channel] * od[2];
-        return result;
+        return rayleighBeta[channel] * od[0] + mieBetaExt * od[1] + ozoneBeta[channel] * od[2];
     }
 
     /**
@@ -524,10 +497,7 @@ final public class Atmosphere {
      */
     private static boolean hitsGround(double r, double mu) {
         double b = r * mu;
-        boolean result = mu < 0.0
-                && b * b - r * r + groundRadius * groundRadius >= 0.0;
-
-        return result;
+        return mu < 0.0 && b * b - r * r + groundRadius * groundRadius >= 0.0;
     }
 
     /**
@@ -539,8 +509,7 @@ final public class Atmosphere {
      * @param storeResult storage for the result (Rayleigh, Mie, ozone; not
      * null, modified)
      */
-    private static void opticalDepthToTop(
-            double r, double mu, int numSteps, double[] storeResult) {
+    private static void opticalDepthToTop(double r, double mu, int numSteps, double[] storeResult) {
         storeResult[0] = 0.0;
         storeResult[1] = 0.0;
         storeResult[2] = 0.0;
@@ -562,10 +531,7 @@ final public class Atmosphere {
     private static double phaseMie(double nu) {
         double gg = mieG * mieG;
         double base = Math.max(1.0 + gg - 2.0 * mieG * nu, 1e-4);
-        double result = 3.0 * (1.0 - gg) * (1.0 + nu * nu)
-                / (8.0 * Math.PI * (2.0 + gg) * Math.pow(base, 1.5));
-
-        return result;
+        return 3.0 * (1.0 - gg) * (1.0 + nu * nu) / (8.0 * Math.PI * (2.0 + gg) * Math.pow(base, 1.5));
     }
 
     /**
@@ -575,8 +541,7 @@ final public class Atmosphere {
      * @return the phase-function value (&gt;0)
      */
     private static double phaseRayleigh(double nu) {
-        double result = 3.0 / (16.0 * Math.PI) * (1.0 + nu * nu);
-        return result;
+        return 3.0 / (16.0 * Math.PI) * (1.0 + nu * nu);
     }
 
     /**
@@ -630,8 +595,7 @@ final public class Atmosphere {
                 double weight = viewT * sunT[ch] * ds;
                 storeRayleigh[ch] += density[0] * weight;
                 storeMie[ch] += density[1] * weight;
-                double scattering = rayleighBeta[ch] * density[0]
-                        + mieBetaScatter * density[1];
+                double scattering = rayleighBeta[ch] * density[0] + mieBetaScatter * density[1];
                 storeMulti[ch] += scattering * psi[ch] * viewT * ds;
             }
 
@@ -655,8 +619,7 @@ final public class Atmosphere {
      * @param height the height (in texels)
      * @return a new texture
      */
-    private static Texture2D createTexture(
-            float[] data, int width, int height) {
+    private static Texture2D createTexture(float[] data, int width, int height) {
         ByteBuffer buffer = BufferUtils.createByteBuffer(data.length * 2);
         for (float value : data) {
             buffer.putShort(FastMath.convertFloatToHalf(value));
@@ -730,8 +693,7 @@ final public class Atmosphere {
      * @param l2 the second-order luminance sums to augment (not null)
      * @param fms the transfer sums to augment (not null)
      */
-    private static void msIntegrate(
-            double r, double muS, double[] dir, double[] l2, double[] fms) {
+    private static void msIntegrate(double r, double muS, double[] dir, double[] l2, double[] fms) {
         double sinS = Math.sqrt(Math.max(1.0 - muS * muS, 0.0));
         double mu = dir[1];
         boolean ground = hitsGround(r, mu);
@@ -797,8 +759,7 @@ final public class Atmosphere {
      * @param muS the cosine of the sun's angle from the local vertical
      * @param storeResult storage for the result (not null, modified)
      */
-    private static void sampleMultiScatter(
-            double r, double muS, double[] storeResult) {
+    private static void sampleMultiScatter(double r, double muS, double[] storeResult) {
         double u = 0.5 + 0.5 * muS;
         double v = (r - groundRadius) / (topRadius - groundRadius);
         sampleBilinear(multiScatterLut(), msLutSize, msLutSize,
@@ -844,8 +805,7 @@ final public class Atmosphere {
      * @param mu the cosine of the sun's angle from the local vertical
      * @param storeResult storage for the result (not null, modified)
      */
-    private static void sunTransmittance(
-            double r, double mu, double[] storeResult) {
+    private static void sunTransmittance(double r, double mu, double[] storeResult) {
         if (hitsGround(r, mu)) {
             Arrays.fill(storeResult, 0.0);
             return;
@@ -879,8 +839,7 @@ final public class Atmosphere {
         }
 
         float[] result = new float[3 * tLutWidth * tLutHeight];
-        double h = Math.sqrt(topRadius * topRadius
-                - groundRadius * groundRadius);
+        double h = Math.sqrt(topRadius * topRadius - groundRadius * groundRadius);
         double[] od = new double[3];
         for (int j = 0; j < tLutHeight; ++j) {
             double rho = h * j / (tLutHeight - 1);

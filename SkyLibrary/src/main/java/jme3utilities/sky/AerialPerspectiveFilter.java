@@ -60,9 +60,6 @@ import jme3utilities.Validate;
  * treated as sea level. The filter isn't serialized with its SkyControl.
  */
 public class AerialPerspectiveFilter extends Filter {
-    // *************************************************************************
-    // constants
-
     /**
      * default number of kilometers per world unit (1 unit = 1 meter)
      */
@@ -80,8 +77,6 @@ public class AerialPerspectiveFilter extends Filter {
      */
     final private static String matDefsPath
             = "MatDefs/skies/aerial/aerial.j3md";
-    // *************************************************************************
-    // fields
 
     /**
      * camera of the filtered view port, or null before initialization
@@ -128,8 +123,6 @@ public class AerialPerspectiveFilter extends Filter {
      * sun direction used for the current table
      */
     final private Vector3f tableSun = new Vector3f();
-    // *************************************************************************
-    // constructors
 
     /**
      * Instantiate a filter that tracks the specified SkyControl.
@@ -145,8 +138,6 @@ public class AerialPerspectiveFilter extends Filter {
             horizonColors[i] = new Vector3f();
         }
     }
-    // *************************************************************************
-    // new methods exposed
 
     /**
      * Read the scale of the world.
@@ -169,8 +160,6 @@ public class AerialPerspectiveFilter extends Filter {
         Validate.positive(kmPerUnit, "km per unit");
         this.worldScale = kmPerUnit;
     }
-    // *************************************************************************
-    // Filter methods
 
     /**
      * Access the filter's material.
@@ -193,8 +182,7 @@ public class AerialPerspectiveFilter extends Filter {
      */
     @Override
     protected void initFilter(AssetManager assetManager,
-            RenderManager renderManager, ViewPort viewPort, int width,
-            int height) {
+            RenderManager renderManager, ViewPort viewPort, int width, int height) {
         this.material = new Material(assetManager, matDefsPath);
         this.camera = viewPort.getCamera();
     }
@@ -255,13 +243,10 @@ public class AerialPerspectiveFilter extends Filter {
             updateHorizonColors(exposure, background);
         }
 
-        material.setParam(
-                "HorizonColors", VarType.Vector3Array, horizonColors);
+        material.setParam("HorizonColors", VarType.Vector3Array, horizonColors);
         material.setVector3("SunHorizontal", sunHorizontal);
         material.setFloat("WorldScale", worldScale);
     }
-    // *************************************************************************
-    // private methods
 
     /**
      * Recalculate the horizon colors from the physical sky model, raised to
@@ -304,10 +289,8 @@ public class AerialPerspectiveFilter extends Filter {
             float hx = cos * sunHorizontal.x - sin * sunHorizontal.z;
             float hz = sin * sunHorizontal.x + cos * sunHorizontal.z;
             direction.set(cosElevation * hx, sinElevation, cosElevation * hz);
-            Atmosphere.skyColor(
-                    direction, sunDirection, altitude, exposure, sample);
-            horizonColors[i].set(Math.max(sample.r, floorR),
-                    Math.max(sample.g, floorG), Math.max(sample.b, floorB));
+            Atmosphere.skyColor(direction, sunDirection, altitude, exposure, sample);
+            horizonColors[i].set(Math.max(sample.r, floorR), Math.max(sample.g, floorG), Math.max(sample.b, floorB));
         }
     }
 }

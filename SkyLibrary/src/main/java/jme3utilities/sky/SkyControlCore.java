@@ -706,9 +706,7 @@ public class SkyControlCore extends SubtreeControl {
         DomeMesh cloudsMesh = getCloudsMesh();
         Vector2f texCoord = cloudsMesh.directionUV(intersection);
         SkyMaterial cloudsMaterial = getCloudsMaterial();
-        float result = cloudsMaterial.getTransmission(texCoord);
-
-        return result;
+        return cloudsMaterial.getTransmission(texCoord);
     }
 
     /**
