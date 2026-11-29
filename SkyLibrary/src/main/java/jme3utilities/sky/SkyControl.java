@@ -177,8 +177,8 @@ public class SkyControl extends SkyControlCore {
      */
     private float sunIntensity = 0.85f;
     /**
-     * observer's height above sea level, used for physical sunlight and the
-     * physical sky's horizon color (in km, &ge;0, &le;99.9)
+     * observer's height above sea level, used for physical sunlight, the
+     * physical sky, and aerial perspective (in km, &ge;0, &le;99.9)
      */
     private float observerAltitude = 0f;
     /**
@@ -436,7 +436,7 @@ public class SkyControl extends SkyControlCore {
 
     /**
      * Alter the observer's height above sea level, which is used for physical
-     * sunlight and the physical sky's horizon color.
+     * sunlight, the physical sky, and the AerialPerspectiveFilter.
      *
      * @param newAltitude the desired altitude (in km, &ge;0, &le;99.9,
      * default=0)
@@ -758,6 +758,7 @@ public class SkyControl extends SkyControlCore {
         }
         if (physicalSkyActive) {
             topMaterial.setSunDirection(sunDirection);
+            topMaterial.setObserverAltitude(observerAltitude);
         } else if (topMaterial.isPhysicalSky()) {
             topMaterial.removeSunDirection();
         }

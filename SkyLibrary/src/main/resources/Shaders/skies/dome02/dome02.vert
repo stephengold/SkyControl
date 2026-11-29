@@ -37,6 +37,7 @@ varying vec2 skyTexCoord;
 
 #ifdef HAS_ATMOSPHERE
         uniform vec3 m_SunDirection;
+        uniform float m_ObserverAltitude;
         varying vec3 atmViewDir;
         varying vec3 atmRayleigh;
         varying vec3 atmMie;
@@ -74,7 +75,7 @@ void main(){
                 vec3 rayleigh;
                 vec3 mie;
                 vec3 multi;
-                atmScatter(viewDir, m_SunDirection, 0.0, rayleigh, mie, multi);
+                atmScatter(viewDir, m_SunDirection, m_ObserverAltitude, rayleigh, mie, multi);
                 atmViewDir = viewDir;
                 atmRayleigh = rayleigh;
                 atmMie = mie;

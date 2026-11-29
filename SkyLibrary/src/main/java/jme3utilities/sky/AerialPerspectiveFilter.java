@@ -51,23 +51,22 @@ import jme3utilities.Validate;
  * <p>
  * The horizon colors come from the physical sky model, raised where needed to
  * SkyControl's background color (for instance by moonlight and starlight at
- * night). They are read from a SkyControl, along with the sun direction and
- * exposure, on every frame. Pixels at the far plane (the sky itself) are
+ * night). They are read from a SkyControl, along with the sun direction,
+ * exposure, and observer altitude, on every frame. Pixels at the far plane
+ * (the sky itself) are
  * unaffected. The effect is meant to accompany the physical sky; see
  * {@link SkyControl#setPhysicalSky}.
  * <p>
- * The atmosphere is clear, so the filter ignores cloud cover. World Y=0 is
- * treated as sea level. The filter isn't serialized with its SkyControl.
+ * The atmosphere is clear, so the filter ignores cloud cover. The camera's
+ * world location doesn't affect the observer altitude; set it with
+ * {@link SkyControl#setObserverAltitude}. The filter isn't serialized with its
+ * SkyControl.
  */
 public class AerialPerspectiveFilter extends Filter {
     /**
      * default number of kilometers per world unit (1 unit = 1 meter)
      */
     final public static float defaultWorldScale = 0.001f;
-    /**
-     * highest observer altitude supported by the model (in km)
-     */
-    final private static float maxAltitude = 99.9f;
     /**
      * number of tabulated horizon colors (must match aerial.frag)
      */
@@ -94,6 +93,10 @@ public class AerialPerspectiveFilter extends Filter {
      * exposure used for the current table
      */
     private float tableExposure = Float.NaN;
+    /**
+     * observer altitude used for the current table (in km)
+     */
+    private float tableAltitude = Float.NaN;
     /**
      * number of kilometers per world unit
      */
@@ -209,12 +212,7 @@ public class AerialPerspectiveFilter extends Filter {
         }
 
         Vector3f location = camera.getLocation();
-        float altitude = location.y * worldScale;
-        if (!(altitude >= 0f)) { // also catches NaN
-            altitude = 0f;
-        } else if (altitude > maxAltitude) {
-            altitude = maxAltitude;
-        }
+        float altitude = skyControl.getObserverAltitude();
         camera.getViewProjectionMatrix().invert(inverseVp);
         material.setVector3("CameraPosition", location);
         material.setMatrix4("InverseViewProjection", inverseVp);
@@ -237,10 +235,11 @@ public class AerialPerspectiveFilter extends Filter {
             background = new ColorRGBA(0f, 0f, 0f, 1f);
         }
         boolean stale = exposure != tableExposure
+                || altitude != tableAltitude
                 || !background.equals(tableBackground)
                 || sunDirection.distanceSquared(tableSun) > 1e-8f;
         if (stale) {
-            updateHorizonColors(exposure, background);
+            updateHorizonColors(exposure, altitude, background);
         }
 
         material.setParam("HorizonColors", VarType.Vector3Array, horizonColors);
@@ -254,11 +253,13 @@ public class AerialPerspectiveFilter extends Filter {
      * physical horizon.
      *
      * @param exposure the sky's exposure for tone mapping (&gt;0)
+     * @param altitude the observer's height above sea level (in km, &ge;0)
      * @param background SkyControl's background color (not null, unaffected)
      */
-    private void updateHorizonColors(float exposure, ColorRGBA background) {
+    private void updateHorizonColors(float exposure, float altitude, ColorRGBA background) {
         tableSun.set(sunDirection);
         this.tableExposure = exposure;
+        this.tableAltitude = altitude;
         this.tableBackground = background.clone();
 
         float sx = sunDirection.x;
@@ -270,8 +271,6 @@ public class AerialPerspectiveFilter extends Filter {
             sunHorizontal.set(1f, 0f, 0f);
         }
 
-        // SkyControl computes its horizon color for an observer at sea level.
-        float altitude = 0f;
         ColorRGBA average = Atmosphere.horizonColor(
                 sunDirection, altitude, exposure, null);
         float floorR = (background.r > average.r) ? background.r : 0f;

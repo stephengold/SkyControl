@@ -34,6 +34,8 @@ MaterialDef dome06 {
         Vector3 SunDirection
         // exposure for tone mapping the physical sky
         Float SkyExposure : 2.0
+        // observer's height above sea level, for the physical sky (km)
+        Float ObserverAltitude : 0.0
         // lookup tables for the physical sky (see atmosphere.glsllib)
         Texture2D TransmittanceLut -LINEAR
         Texture2D MultiScatterLut -LINEAR

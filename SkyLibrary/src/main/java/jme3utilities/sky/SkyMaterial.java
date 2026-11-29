@@ -282,6 +282,23 @@ public class SkyMaterial extends SkyMaterialCore {
     }
 
     /**
+     * Return the observer's height above sea level used to render the
+     * physical sky.
+     *
+     * @return the altitude (in km, &ge;0)
+     */
+    public float getObserverAltitude() {
+        float result;
+        if (getParam("ObserverAltitude") == null) {
+            result = 0f;
+        } else {
+            result = getFloat("ObserverAltitude");
+        }
+
+        return result;
+    }
+
+    /**
      * Test whether the physical sky is enabled.
      *
      * @return true if enabled, otherwise false
@@ -365,6 +382,18 @@ public class SkyMaterial extends SkyMaterialCore {
     public void setHazeColor(ColorRGBA newColor) {
         Validate.nonNull(newColor, "color");
         setColor("HazeColor", newColor.clone());
+    }
+
+    /**
+     * Alter the observer's height above sea level used to render the
+     * physical sky.
+     *
+     * @param newAltitude the desired altitude (in km, &ge;0, &le;99.9,
+     * default=0)
+     */
+    public void setObserverAltitude(float newAltitude) {
+        Validate.inRange(newAltitude, "observer altitude", 0f, 99.9f);
+        setFloat("ObserverAltitude", newAltitude);
     }
 
     /**
