@@ -303,7 +303,7 @@ final class TestSkyControlRun
      * together.
      */
     void togglePhysical() {
-        boolean newValue = !skyControl.getPhysicalSky();
+        boolean newValue = !skyControl.isPhysicalSky();
         skyControl.setPhysicalSky(newValue);
         skyControl.setPhysicalSunlight(newValue);
         aerialFilter.setEnabled(newValue);
@@ -540,7 +540,7 @@ final class TestSkyControlRun
          * horizon of the floor about 20 km away.
          */
         aerialFilter.setWorldScale(0.02f);
-        aerialFilter.setEnabled(skyControl.getPhysicalSky());
+        aerialFilter.setEnabled(skyControl.isPhysicalSky());
         int numSamples = TestSkyControl.numSamples;
         Heart.getFpp(viewPort, assetManager, numSamples)
                 .addFilter(aerialFilter);
