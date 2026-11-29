@@ -41,6 +41,8 @@ Complete source code (in Java) is provided under
 + updater to synchronize lighting and shadows with sun, moon, and clouds
 + continuous scaling of sun, moon, and clouds
 + option for continuously variable phase of the moon
++ optional [physical atmosphere](#physical):
+  scattering sky, sunlight colored by the atmosphere, and aerial perspective
 + demonstration apps and online tutorial provided
 + complete source code provided under FreeBSD license
 
