@@ -58,8 +58,10 @@ final class PhysicalLight {
      * @param observerAltitude the observer's height above sea level (in km)
      * @return a new color with alpha=1
      */
-    static ColorRGBA attenuate(ColorRGBA color, float sineAltitude, float observerAltitude) {
-        ColorRGBA result = Atmosphere.transmittance(sineAltitude, observerAltitude, null);
+    static ColorRGBA attenuate(
+            ColorRGBA color, float sineAltitude, float observerAltitude) {
+        ColorRGBA result = Atmosphere.transmittance(
+                sineAltitude, observerAltitude, null);
         result.r *= color.r;
         result.g *= color.g;
         result.b *= color.b;
@@ -93,7 +95,8 @@ final class PhysicalLight {
         float g = cloudsSkyWeight * skyColor.g + cloudsSunWeight * sunlight.g;
         float b = cloudsSkyWeight * skyColor.b + cloudsSunWeight * sunlight.b;
 
-        return new ColorRGBA(FastMath.saturate(r), FastMath.saturate(g), FastMath.saturate(b), Constants.alphaMax);
+        return new ColorRGBA(FastMath.saturate(r), FastMath.saturate(g),
+                FastMath.saturate(b), Constants.alphaMax);
     }
 
     /**
@@ -119,7 +122,8 @@ final class PhysicalLight {
         float max = MyMath.max(color.r, color.g, color.b);
         ColorRGBA result;
         if (max > 0f) {
-            result = new ColorRGBA(color.r / max, color.g / max,color.b / max, Constants.alphaMax);
+            result = new ColorRGBA(color.r / max, color.g / max,
+                    color.b / max, Constants.alphaMax);
         } else {
             result = new ColorRGBA(1f, 0f, 0f, Constants.alphaMax);
         }

@@ -185,7 +185,8 @@ public class AerialPerspectiveFilter extends Filter {
      */
     @Override
     protected void initFilter(AssetManager assetManager,
-            RenderManager renderManager, ViewPort viewPort, int width, int height) {
+            RenderManager renderManager, ViewPort viewPort, int width,
+            int height) {
         this.material = new Material(assetManager, matDefsPath);
         this.camera = viewPort.getCamera();
     }
@@ -256,7 +257,8 @@ public class AerialPerspectiveFilter extends Filter {
      * @param altitude the observer's height above sea level (in km, &ge;0)
      * @param background SkyControl's background color (not null, unaffected)
      */
-    private void updateHorizonColors(float exposure, float altitude, ColorRGBA background) {
+    private void updateHorizonColors(
+            float exposure, float altitude, ColorRGBA background) {
         tableSun.set(sunDirection);
         this.tableExposure = exposure;
         this.tableAltitude = altitude;
@@ -288,8 +290,10 @@ public class AerialPerspectiveFilter extends Filter {
             float hx = cos * sunHorizontal.x - sin * sunHorizontal.z;
             float hz = sin * sunHorizontal.x + cos * sunHorizontal.z;
             direction.set(cosElevation * hx, sinElevation, cosElevation * hz);
-            Atmosphere.skyColor(direction, sunDirection, altitude, exposure, sample);
-            horizonColors[i].set(Math.max(sample.r, floorR), Math.max(sample.g, floorG), Math.max(sample.b, floorB));
+            Atmosphere.skyColor(
+                    direction, sunDirection, altitude, exposure, sample);
+            horizonColors[i].set(Math.max(sample.r, floorR),
+                    Math.max(sample.g, floorG), Math.max(sample.b, floorB));
         }
     }
 }

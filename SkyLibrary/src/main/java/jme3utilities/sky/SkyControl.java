@@ -442,7 +442,8 @@ public class SkyControl extends SkyControlCore {
      * default=0)
      */
     public void setObserverAltitude(float newAltitude) {
-        Validate.inRange(newAltitude, "observer altitude", 0f, maxObserverAltitude);
+        Validate.inRange(
+                newAltitude, "observer altitude", 0f, maxObserverAltitude);
         this.observerAltitude = newAltitude;
     }
 
@@ -791,7 +792,8 @@ public class SkyControl extends SkyControlCore {
                 = (moonDirection == null) ? -1f : moonDirection.y;
         ColorRGBA sunTransmit = null;
         if (physicalLightFlag) {
-            sunTransmit = Atmosphere.transmittance(sineSolarAltitude, observerAltitude, null);
+            sunTransmit = Atmosphere.transmittance(
+                    sineSolarAltitude, observerAltitude, null);
         }
         updateObjectColors(sineSolarAltitude, sineLunarAltitude, sunTransmit);
 
