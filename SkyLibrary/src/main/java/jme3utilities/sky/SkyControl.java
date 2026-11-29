@@ -109,9 +109,9 @@ public class SkyControl extends SkyControlCore {
      */
     final private static float limitOfTwilight = 0.1f;
     /**
-     * observer's height above sea level, for physical sunlight (in km)
+     * highest observer altitude supported by the Atmosphere model (in km)
      */
-    final private static float observerAltitude = 0f;
+    final private static float maxObserverAltitude = 99.9f;
     /**
      * object index for the moon
      */
@@ -176,6 +176,11 @@ public class SkyControl extends SkyControlCore {
      * sunlight is enabled
      */
     private float sunIntensity = 0.85f;
+    /**
+     * observer's height above sea level, used for physical sunlight and the
+     * physical sky's horizon color (in km, &ge;0, &le;99.9)
+     */
+    private float observerAltitude = 0f;
     /**
      * off-screen renderer for the moon
      */
@@ -293,6 +298,16 @@ public class SkyControl extends SkyControlCore {
     public float getSunIntensity() {
         assert sunIntensity >= 0f : sunIntensity;
         return sunIntensity;
+    }
+
+    /**
+     * Return the observer's height above sea level.
+     *
+     * @return the altitude (in km, &ge;0, &le;99.9)
+     */
+    public float getObserverAltitude() {
+        assert observerAltitude >= 0f : observerAltitude;
+        return observerAltitude;
     }
 
     /**
@@ -417,6 +432,18 @@ public class SkyControl extends SkyControlCore {
     public void setSunIntensity(float newIntensity) {
         Validate.nonNegative(newIntensity, "intensity");
         this.sunIntensity = newIntensity;
+    }
+
+    /**
+     * Alter the observer's height above sea level, which is used for physical
+     * sunlight and the physical sky's horizon color.
+     *
+     * @param newAltitude the desired altitude (in km, &ge;0, &le;99.9,
+     * default=0)
+     */
+    public void setObserverAltitude(float newAltitude) {
+        Validate.inRange(newAltitude, "observer altitude", 0f, maxObserverAltitude);
+        this.observerAltitude = newAltitude;
     }
 
     /**
@@ -622,6 +649,7 @@ public class SkyControl extends SkyControlCore {
         this.moonScale = ic.readFloat("moonScale", 0.02f);
         this.sunScale = ic.readFloat("sunScale", 0.08f);
         this.sunIntensity = ic.readFloat("sunIntensity", 0.85f);
+        this.observerAltitude = ic.readFloat("observerAltitude", 0f);
         // moon renderer not serialized
         this.phase = ic.readEnum("phase", LunarPhase.class, LunarPhase.FULL);
         this.sunAndStars = (SunAndStars) ic.readSavable("sunAndStars", null);
@@ -647,6 +675,7 @@ public class SkyControl extends SkyControlCore {
         oc.write(moonScale, "moonScale", 0.02f);
         oc.write(sunScale, "sunScale", 0.08f);
         oc.write(sunIntensity, "sunIntensity", 0.85f);
+        oc.write(observerAltitude, "observerAltitude", 0f);
         // moon renderer not serialized
         oc.write(phase, "phase", LunarPhase.FULL);
         oc.write(sunAndStars, "sunAndStars", null);
