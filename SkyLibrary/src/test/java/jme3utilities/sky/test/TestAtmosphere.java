@@ -1,5 +1,5 @@
 /*
- Copyright (c) 2026 andreas
+ Copyright (c) 2026 Stephen Gold
 
  Redistribution and use in source and binary forms, with or without
  modification, are permitted provided that the following conditions are met:
@@ -36,9 +36,6 @@ import org.junit.Test;
  * Test the Atmosphere class.
  */
 public class TestAtmosphere {
-    // *************************************************************************
-    // new methods exposed
-
     /**
      * Test the transmittance of the atmosphere at various solar altitudes.
      */
@@ -187,8 +184,6 @@ public class TestAtmosphere {
         Assert.assertTrue(average.r > opposite.r);
         Assert.assertEquals(1f, average.a, 0f);
     }
-    // *************************************************************************
-    // private methods
 
     /**
      * Generate a unit vector with the specified elevation and azimuth.
