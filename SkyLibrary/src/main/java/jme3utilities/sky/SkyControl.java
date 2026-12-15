@@ -37,7 +37,6 @@ import com.jme3.math.FastMath;
 import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
-import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
 import com.jme3.texture.Texture;
 import com.jme3.util.clone.Cloner;
@@ -110,6 +109,10 @@ public class SkyControl extends SkyControlCore {
      */
     final private static float limitOfTwilight = 0.1f;
     /**
+     * highest observer altitude supported by the Atmosphere model (in km)
+     */
+    final private static float maxObserverAltitude = 99.9f;
+    /**
      * object index for the moon
      */
     final public static int moonIndex = 1;
@@ -137,6 +140,21 @@ public class SkyControl extends SkyControlCore {
      */
     private boolean cloudModulationFlag = false;
     /**
+     * true to compute sunlight colors using the Atmosphere model, false to use
+     * fixed colors and heuristics (the default)
+     */
+    private boolean physicalLightFlag = false;
+    /**
+     * true to render the clear sky using the Atmosphere model, false to use
+     * the daytime clear-sky color (the default)
+     */
+    private boolean physicalSkyFlag = false;
+    /**
+     * true if the physical sky is being rendered in the current update:
+     * enabled, with the Atmosphere lookup tables ready
+     */
+    private transient boolean physicalSkyActive = false;
+    /**
      * base color of the daytime sky: pale blue
      */
     private ColorRGBA colorDay
@@ -153,6 +171,16 @@ public class SkyControl extends SkyControlCore {
      * The default value (0.08) exaggerates the sun's size by a factor of 8.
      */
     private float sunScale = 0.08f;
+    /**
+     * intensity of sunlight above the atmosphere, used only when physical
+     * sunlight is enabled
+     */
+    private float sunIntensity = 0.85f;
+    /**
+     * observer's height above sea level, used for physical sunlight, the
+     * physical sky, and aerial perspective (in km, &ge;0, &le;99.9)
+     */
+    private float observerAltitude = 0f;
     /**
      * off-screen renderer for the moon
      */
@@ -234,6 +262,55 @@ public class SkyControl extends SkyControlCore {
     }
 
     /**
+     * Test whether the clear sky is rendered using the Atmosphere model.
+     *
+     * @return true if physical, false if using the daytime clear-sky color
+     */
+    public boolean isPhysicalSky() {
+        return physicalSkyFlag;
+    }
+
+    /**
+     * Return the exposure used to tone map the physical sky.
+     *
+     * @return the exposure (&gt;0)
+     */
+    public float getSkyExposure() {
+        float result = getTopMaterial().getSkyExposure();
+        return result;
+    }
+
+    /**
+     * Test whether sunlight colors are computed using the Atmosphere model.
+     *
+     * @return true if physical, false if using fixed colors and heuristics
+     */
+    public boolean isPhysicalSunlight() {
+        return physicalLightFlag;
+    }
+
+    /**
+     * Return the intensity of sunlight above the atmosphere.
+     * Only used when physical sunlight is enabled.
+     *
+     * @return the intensity (&ge;0)
+     */
+    public float getSunIntensity() {
+        assert sunIntensity >= 0f : sunIntensity;
+        return sunIntensity;
+    }
+
+    /**
+     * Return the observer's height above sea level.
+     *
+     * @return the altitude (in km, &ge;0, &le;99.9)
+     */
+    public float getObserverAltitude() {
+        assert observerAltitude >= 0f : observerAltitude;
+        return observerAltitude;
+    }
+
+    /**
      * Return the phase-of-the-moon preset.
      *
      * @return preset value (may be null)
@@ -300,6 +377,74 @@ public class SkyControl extends SkyControlCore {
      */
     public void setCloudModulation(boolean newValue) {
         this.cloudModulationFlag = newValue;
+    }
+
+    /**
+     * Enable or disable the physical sky. When enabled, the clear sky is
+     * rendered by simulating single scattering of sunlight in Earth's
+     * atmosphere, and the colors of the horizon haze, the bottom dome, the
+     * viewport backgrounds, and (at twilight) the clouds are derived from the
+     * sky near the horizon. The horizon haze is confined closer to the horizon.
+     * <p>
+     * Enabling it starts computing the Atmosphere lookup tables on a
+     * background thread, if necessary. Until they're ready (a fraction of a
+     * second), the daytime clear-sky color continues to be used.
+     *
+     * @param newValue true for a physical sky, false for the daytime clear-sky
+     * color (default=false)
+     */
+    public void setPhysicalSky(boolean newValue) {
+        this.physicalSkyFlag = newValue;
+        if (newValue) {
+            Atmosphere.precompute();
+        }
+    }
+
+    /**
+     * Enable or disable physical sunlight. When enabled, the colors of the
+     * main light, the sun's disc, and the clouds (by day) are computed from
+     * the atmospheric transmittance along the path to the sun. The clear-sky
+     * color and the horizon haze are unaffected.
+     *
+     * @param newValue true for physical sunlight, false for fixed colors and
+     * heuristics (default=false)
+     */
+    public void setPhysicalSunlight(boolean newValue) {
+        this.physicalLightFlag = newValue;
+    }
+
+    /**
+     * Alter the exposure used to tone map the physical sky. Larger values
+     * brighten the sky.
+     *
+     * @param newExposure the desired exposure (&gt;0, default=2)
+     */
+    public void setSkyExposure(float newExposure) {
+        getTopMaterial().setSkyExposure(newExposure);
+    }
+
+    /**
+     * Alter the intensity of sunlight above the atmosphere, which is used only
+     * when physical sunlight is enabled.
+     *
+     * @param newIntensity the desired intensity (&ge;0, default=0.85)
+     */
+    public void setSunIntensity(float newIntensity) {
+        Validate.nonNegative(newIntensity, "intensity");
+        this.sunIntensity = newIntensity;
+    }
+
+    /**
+     * Alter the observer's height above sea level, which is used for physical
+     * sunlight, the physical sky, and the AerialPerspectiveFilter.
+     *
+     * @param newAltitude the desired altitude (in km, &ge;0, &le;99.9,
+     * default=0)
+     */
+    public void setObserverAltitude(float newAltitude) {
+        Validate.inRange(
+                newAltitude, "observer altitude", 0f, maxObserverAltitude);
+        this.observerAltitude = newAltitude;
     }
 
     /**
@@ -498,10 +643,14 @@ public class SkyControl extends SkyControlCore {
         InputCapsule ic = importer.getCapsule(this);
 
         this.cloudModulationFlag = ic.readBoolean("cloudModulationFlag", false);
+        this.physicalLightFlag = ic.readBoolean("physicalSunlightFlag", false);
+        this.physicalSkyFlag = ic.readBoolean("physicalSkyFlag", false);
         this.colorDay = (ColorRGBA) ic.readSavable(
                 "colorDay", new ColorRGBA(0.4f, 0.6f, 1f, Constants.alphaMax));
         this.moonScale = ic.readFloat("moonScale", 0.02f);
         this.sunScale = ic.readFloat("sunScale", 0.08f);
+        this.sunIntensity = ic.readFloat("sunIntensity", 0.85f);
+        this.observerAltitude = ic.readFloat("observerAltitude", 0f);
         // moon renderer not serialized
         this.phase = ic.readEnum("phase", LunarPhase.class, LunarPhase.FULL);
         this.sunAndStars = (SunAndStars) ic.readSavable("sunAndStars", null);
@@ -520,10 +669,14 @@ public class SkyControl extends SkyControlCore {
         OutputCapsule oc = exporter.getCapsule(this);
 
         oc.write(cloudModulationFlag, "cloudModulationFlag", false);
+        oc.write(physicalLightFlag, "physicalSunlightFlag", false);
+        oc.write(physicalSkyFlag, "physicalSkyFlag", false);
         oc.write(colorDay, "colorDay",
                 new ColorRGBA(0.4f, 0.6f, 1f, Constants.alphaMax));
         oc.write(moonScale, "moonScale", 0.02f);
         oc.write(sunScale, "sunScale", 0.08f);
+        oc.write(sunIntensity, "sunIntensity", 0.85f);
+        oc.write(observerAltitude, "observerAltitude", 0f);
         // moon renderer not serialized
         oc.write(phase, "phase", LunarPhase.FULL);
         oc.write(sunAndStars, "sunAndStars", null);
@@ -531,72 +684,6 @@ public class SkyControl extends SkyControlCore {
     }
     // *************************************************************************
     // private methods
-
-    /**
-     * Compute where mainDirection intersects the cloud dome in the dome's local
-     * coordinates, accounting for the dome's flattening and vertical offset.
-     *
-     * @param mainDirection (unit vector with non-negative y-component)
-     * @return new unit vector
-     */
-    private Vector3f intersectCloudDome(Vector3f mainDirection) {
-        assert mainDirection != null;
-        assert mainDirection.isUnitVector() : mainDirection;
-        assert mainDirection.y >= 0f : mainDirection;
-
-        double cosSquared
-                = MyMath.sumOfSquares(mainDirection.x, mainDirection.z);
-        if (cosSquared == 0.0) {
-            // Special case when the main light is directly overhead.
-            return new Vector3f(0f, 1f, 0f);
-        }
-
-        float deltaY;
-        float semiMinorAxis;
-        Geometry cloudsOnlyDome = getCloudsOnlyDome();
-        if (cloudsOnlyDome == null) {
-            deltaY = 0f;
-            semiMinorAxis = 1f;
-        } else {
-            Vector3f offset = cloudsOnlyDome.getLocalTranslation();
-            assert offset.x == 0f : offset;
-            assert offset.y <= 0f : offset;
-            assert offset.z == 0f : offset;
-            deltaY = offset.y;
-
-            Vector3f scale = cloudsOnlyDome.getLocalScale();
-            assert scale.x == 1f : scale;
-            assert scale.y > 0f : scale;
-            assert scale.z == 1f : scale;
-            semiMinorAxis = scale.y;
-        }
-        /*
-         * Solve for the most positive root of a quadratic equation
-         * in w = sqrt(x^2 + z^2).  Use double precision arithmetic.
-         */
-        double cosAltitude = Math.sqrt(cosSquared);
-        double tanAltitude = mainDirection.y / cosAltitude;
-        double smaSquared = semiMinorAxis * semiMinorAxis;
-        double a = tanAltitude * tanAltitude + smaSquared;
-        assert a > 0.0 : a;
-        double b = -2.0 * deltaY * tanAltitude;
-        double c = deltaY * deltaY - smaSquared;
-        double discriminant = MyMath.discriminant(a, b, c);
-        assert discriminant >= 0.0 : discriminant;
-        double w = (-b + Math.sqrt(discriminant)) / (2.0 * a);
-
-        double distance = w / cosAltitude;
-        if (distance > 1.0) { // Squash rounding errors.
-            distance = 1.0;
-        }
-        float x = (float) (mainDirection.x * distance);
-        float y = (float) MyMath.circle(w);
-        float z = (float) (mainDirection.z * distance);
-        Vector3f result = new Vector3f(x, y, z);
-
-        assert result.isUnitVector() : result;
-        return result;
-    }
 
     /**
      * Compute the clockwise (left-handed) rotation of the moon's texture
@@ -660,6 +747,22 @@ public class SkyControl extends SkyControlCore {
         clearColor.a = FastMath.saturate(1f + sunDirection.y / limitOfTwilight);
         SkyMaterial topMaterial = getTopMaterial();
         topMaterial.setClearColor(clearColor);
+        /*
+         * Render the physical sky only once its lookup tables are ready,
+         * so the render thread never waits for them. A de-serialized control
+         * may not have started computing them yet.
+         */
+        this.physicalSkyActive = false;
+        if (physicalSkyFlag) {
+            Atmosphere.precompute();
+            this.physicalSkyActive = Atmosphere.isPrecomputed();
+        }
+        if (physicalSkyActive) {
+            topMaterial.setSunDirection(sunDirection);
+            topMaterial.setObserverAltitude(observerAltitude);
+        } else if (topMaterial.isPhysicalSky()) {
+            topMaterial.removeSunDirection();
+        }
 
         Vector3f moonDirection = updateMoon();
         updateLighting(sunDirection, moonDirection);
@@ -685,20 +788,47 @@ public class SkyControl extends SkyControlCore {
         }
 
         float sineSolarAltitude = sunDirection.y;
-        float sineLunarAltitude;
-        if (moonDirection != null) {
-            sineLunarAltitude = moonDirection.y;
-        } else {
-            sineLunarAltitude = -1f;
+        float sineLunarAltitude
+                = (moonDirection == null) ? -1f : moonDirection.y;
+        ColorRGBA sunTransmit = null;
+        if (physicalLightFlag) {
+            sunTransmit = Atmosphere.transmittance(
+                    sineSolarAltitude, observerAltitude, null);
         }
-        updateObjectColors(sineSolarAltitude, sineLunarAltitude);
+        updateObjectColors(sineSolarAltitude, sineLunarAltitude, sunTransmit);
 
-        // Determine the world direction to the main light source.
         boolean moonUp = sineLunarAltitude >= 0f;
         boolean sunUp = sineSolarAltitude >= 0f;
         float moonWeight = getMoonIllumination();
+        boolean moonLit = moonUp && moonWeight > 0f;
+        ColorRGBA nightBlend = moonLit
+                ? MyColor.interpolateLinear(moonWeight, starLight, moonLight)
+                : starLight;
+
+        // Determine the world direction to the main light source.
         Vector3f mainDirection;
-        if (sunUp) {
+        ColorRGBA sunlight = null; // physical sunlight below the atmosphere
+        ColorRGBA direct = null; // physical main light, before clouds
+        if (physicalLightFlag) {
+            /*
+             * The main light comes from whichever of the sun and the moon
+             * is brighter after passing through the atmosphere,
+             * so it varies continuously at sunrise and sunset.
+             */
+            sunlight = sunTransmit.mult(sunIntensity);
+            ColorRGBA moonlight = moonLit ? PhysicalLight.attenuate(
+                    nightBlend, sineLunarAltitude, observerAltitude)
+                    : starLight;
+            moonlight = PhysicalLight.max(moonlight, starLight);
+            if (PhysicalLight.brightness(sunlight)
+                    >= PhysicalLight.brightness(moonlight)) {
+                mainDirection = sunDirection;
+                direct = sunlight;
+            } else {
+                mainDirection = moonLit ? moonDirection : starlightDirection;
+                direct = moonlight;
+            }
+        } else if (sunUp) {
             mainDirection = sunDirection;
         } else if (moonUp && moonWeight > 0f) {
             assert moonDirection != null;
@@ -716,48 +846,46 @@ public class SkyControl extends SkyControlCore {
          *  + blend of moonlight and starlight when ssa <= -0.04,
          * with linearly interpolated transitions.
          */
+        float nightWeight = sunUp
+                ? 0f : FastMath.saturate(-sineSolarAltitude / 0.04f);
         ColorRGBA baseColor;
         if (sunUp) {
             float dayWeight = FastMath.saturate(sineSolarAltitude / 0.25f);
             baseColor = MyColor.interpolateLinear(
                     dayWeight, twilight, sunLight);
         } else {
-            ColorRGBA blend;
-            if (moonUp && moonWeight > 0f) {
-                blend = MyColor.interpolateLinear(
-                        moonWeight, starLight, moonLight);
-            } else {
-                blend = starLight;
-            }
-            float nightWeight = FastMath.saturate(-sineSolarAltitude / 0.04f);
-            baseColor = MyColor.interpolateLinear(nightWeight, twilight, blend);
+            baseColor = MyColor.interpolateLinear(
+                    nightWeight, twilight, nightBlend);
         }
-        SkyMaterial topMaterial = getTopMaterial();
-        topMaterial.setHazeColor(baseColor);
-        Material bottomMaterial = getBottomMaterial();
-        if (bottomMaterial != null) {
-            bottomMaterial.setColor("Color", baseColor.clone());
-        }
+        ColorRGBA skyBase = updateSkyBase(
+                sunDirection, baseColor, nightBlend.mult(nightWeight));
 
-        ColorRGBA cloudsColor = updateCloudsColor(baseColor, sunUp, moonUp);
+        ColorRGBA cloudsColor;
+        if (physicalLightFlag) {
+            /*
+             * Clouds are lit by the sky and by direct sunlight, which vary
+             * continuously, so use their brightness as is.
+             */
+            cloudsColor = PhysicalLight.cloudsBase(skyBase, sunlight);
+            applyCloudsColor(cloudsColor);
+        } else {
+            cloudsColor = updateCloudsColor(skyBase, sunUp, moonUp);
+        }
 
         // Determine what fraction of the main light passes through the clouds.
-        float transmit;
-        if (cloudModulationFlag && (sunUp || moonUp && moonWeight > 0f)) {
-            // Modulate light intensity as clouds pass in front.
-            Vector3f intersection = intersectCloudDome(mainDirection);
-            DomeMesh cloudsMesh = getCloudsMesh();
-            Vector2f texCoord = cloudsMesh.directionUV(intersection);
-            SkyMaterial cloudsMaterial = getCloudsMaterial();
-            transmit = cloudsMaterial.getTransmission(texCoord);
-
-        } else {
-            transmit = 1f;
+        float transmit = 1f;
+        if (cloudModulationFlag && mainDirection != starlightDirection) {
+            transmit = cloudTransmission(mainDirection);
         }
 
         // Determine the color and intensity of the main light.
         ColorRGBA main;
-        if (sunUp) {
+        if (physicalLightFlag) {
+            // The physical main light is modulated by clouds.
+            main = direct.mult(transmit);
+            main.a = Constants.alphaMax;
+            main.clamp(); // so that slack (below) remains non-negative
+        } else if (sunUp) {
             /*
              * By day, the main light has the base color, modulated by
              * clouds and the cube root of the sine of the sun's altitude.
@@ -798,7 +926,7 @@ public class SkyControl extends SkyControlCore {
         float bloomIntensity = 6f * sineSolarAltitude;
         bloomIntensity = FastMath.clamp(bloomIntensity, 0f, 1.7f);
 
-        updater.update(ambient, baseColor, main, bloomIntensity,
+        updater.update(ambient, skyBase, main, bloomIntensity,
                 shadowIntensity, mainDirection);
     }
 
@@ -849,18 +977,27 @@ public class SkyControl extends SkyControlCore {
      *
      * @param sineSolarAltitude (&le;1, &ge:-1)
      * @param sineLunarAltitude (&le;1, &ge:-1)
+     * @param sunTransmit atmospheric transmittance toward the sun (unaffected)
+     * or null to use heuristics for the sun's color
      */
-    private void updateObjectColors(
-            float sineSolarAltitude, float sineLunarAltitude) {
+    private void updateObjectColors(float sineSolarAltitude,
+            float sineLunarAltitude, ColorRGBA sunTransmit) {
         assert sineSolarAltitude <= 1f : sineSolarAltitude;
         assert sineSolarAltitude >= -1f : sineSolarAltitude;
         assert sineLunarAltitude <= 1f : sineLunarAltitude;
         assert sineLunarAltitude >= -1f : sineLunarAltitude;
 
         // Update the sun's color.
-        float green = FastMath.saturate(3f * sineSolarAltitude);
-        float blue = FastMath.saturate(sineSolarAltitude - 0.1f);
-        ColorRGBA sunColor = new ColorRGBA(1f, green, blue, Constants.alphaMax);
+        ColorRGBA sunColor;
+        float green;
+        float blue;
+        if (sunTransmit != null) {
+            sunColor = PhysicalLight.normalizeBrightest(sunTransmit);
+        } else {
+            green = FastMath.saturate(3f * sineSolarAltitude);
+            blue = FastMath.saturate(sineSolarAltitude - 0.1f);
+            sunColor = new ColorRGBA(1f, green, blue, Constants.alphaMax);
+        }
         SkyMaterial topMaterial = getTopMaterial();
         topMaterial.setObjectColor(sunIndex, sunColor);
         topMaterial.setObjectGlow(sunIndex, sunColor);
@@ -871,6 +1008,42 @@ public class SkyControl extends SkyControlCore {
         ColorRGBA moonColor
                 = new ColorRGBA(1f, green, blue, Constants.alphaMax);
         topMaterial.setObjectColor(moonIndex, moonColor);
+    }
+
+    /**
+     * Determine the color applied to the horizon haze, bottom dome, and
+     * viewport backgrounds, and apply it to the haze and bottom dome.
+     * <p>
+     * With a physical sky, this color matches the sky near the horizon,
+     * brightened at night by the moon and stars.
+     *
+     * @param sunDirection world direction to the sun (length=1)
+     * @param baseColor the color to use without a physical sky (not null,
+     * unaffected)
+     * @param nightFloor the minimum color for a physical sky (not null,
+     * unaffected)
+     * @return the color (either baseColor or a new instance)
+     */
+    private ColorRGBA updateSkyBase(Vector3f sunDirection, ColorRGBA baseColor,
+            ColorRGBA nightFloor) {
+        SkyMaterial topMaterial = getTopMaterial();
+        ColorRGBA result = baseColor;
+        if (physicalSkyActive) {
+            float exposure = topMaterial.getSkyExposure();
+            result = Atmosphere.horizonColor(
+                    sunDirection, observerAltitude, exposure, null);
+            result.r = Math.max(result.r, nightFloor.r);
+            result.g = Math.max(result.g, nightFloor.g);
+            result.b = Math.max(result.b, nightFloor.b);
+        }
+
+        topMaterial.setHazeColor(result);
+        Material bottomMaterial = getBottomMaterial();
+        if (bottomMaterial != null) {
+            bottomMaterial.setColor("Color", result.clone());
+        }
+
+        return result;
     }
 
     /**

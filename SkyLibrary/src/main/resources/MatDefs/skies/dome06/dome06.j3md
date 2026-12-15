@@ -30,6 +30,15 @@ MaterialDef dome06 {
     MaterialParameters {
         Color ClearColor
         Color ClearGlow
+        // direction to the sun, to enable the physical sky (see atmosphere.glsllib)
+        Vector3 SunDirection
+        // exposure for tone mapping the physical sky
+        Float SkyExposure : 2.0
+        // observer's height above sea level, for the physical sky (km)
+        Float ObserverAltitude : 0.0
+        // lookup tables for the physical sky (see atmosphere.glsllib)
+        Texture2D TransmittanceLut -LINEAR
+        Texture2D MultiScatterLut -LINEAR
         Vector2 TopCoord
 
         Texture2D StarsColorMap
@@ -77,6 +86,7 @@ MaterialDef dome06 {
 
     Technique {
         Defines {
+	    HAS_ATMOSPHERE : SunDirection
 	    HAS_STARS : StarsColorMap
 	    HAS_CLOUDS0 : Clouds0AlphaMap
 	    HAS_CLOUDS1 : Clouds1AlphaMap
