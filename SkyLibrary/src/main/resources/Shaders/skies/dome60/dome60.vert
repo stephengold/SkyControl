@@ -28,11 +28,21 @@
  * vertex shader used by dome60.j3md
  */
 #import "Common/ShaderLib/GLSLCompat.glsllib"
+#import "Shaders/skies/atmosphere.glsllib"
 attribute vec2 inTexCoord;
 attribute vec3 inPosition;
 uniform mat4 g_WorldViewProjectionMatrix;
 uniform vec2 m_TopCoord;
 varying vec2 skyTexCoord;
+
+#ifdef HAS_ATMOSPHERE
+        uniform vec3 m_SunDirection;
+        uniform float m_ObserverAltitude;
+        varying vec3 atmViewDir;
+        varying vec3 atmRayleigh;
+        varying vec3 atmMie;
+        varying vec3 atmMulti;
+#endif
 
 #ifdef HAS_OBJECT0
         uniform vec2 m_Object0Center;
@@ -119,6 +129,19 @@ void main(){
                 object5Coord.x = dot(m_Object5TransformU, object5Offset);
                 object5Coord.y = dot(m_Object5TransformV, object5Offset);
                 object5Coord += m_TopCoord;
+        #endif
+
+        #ifdef HAS_ATMOSPHERE
+                // The top dome isn't rotated, so model space = world space.
+                vec3 viewDir = atmClampedDirection(inPosition);
+                vec3 rayleigh;
+                vec3 mie;
+                vec3 multi;
+                atmScatter(viewDir, m_SunDirection, m_ObserverAltitude, rayleigh, mie, multi);
+                atmViewDir = viewDir;
+                atmRayleigh = rayleigh;
+                atmMie = mie;
+                atmMulti = multi;
         #endif
 
         gl_Position = g_WorldViewProjectionMatrix * vec4(inPosition, 1);

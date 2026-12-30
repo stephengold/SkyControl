@@ -35,6 +35,7 @@ import com.jme3.material.Material;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.FastMath;
 import com.jme3.math.Quaternion;
+import com.jme3.math.Vector2f;
 import com.jme3.math.Vector3f;
 import com.jme3.renderer.Camera;
 import com.jme3.renderer.RenderManager;
@@ -54,6 +55,7 @@ import jme3utilities.MySpatial;
 import jme3utilities.SubtreeControl;
 import jme3utilities.Validate;
 import jme3utilities.math.MyColor;
+import jme3utilities.math.MyMath;
 import jme3utilities.mesh.DomeMesh;
 
 /**
@@ -692,6 +694,100 @@ public class SkyControlCore extends SubtreeControl {
     }
 
     /**
+     * Estimate what fraction of light from the specified direction passes
+     * through the clouds.
+     *
+     * @param direction the world direction to the light source (unit vector
+     * with non-negative y-component)
+     * @return the fraction transmitted (&le;1, &ge;0)
+     */
+    protected float cloudTransmission(Vector3f direction) {
+        Vector3f intersection = intersectCloudDome(direction);
+        DomeMesh cloudsMesh = getCloudsMesh();
+        Vector2f texCoord = cloudsMesh.directionUV(intersection);
+        SkyMaterial cloudsMaterial = getCloudsMaterial();
+        return cloudsMaterial.getTransmission(texCoord);
+    }
+
+    /**
+     * Compute where mainDirection intersects the cloud dome in the dome's local
+     * coordinates, accounting for the dome's flattening and vertical offset.
+     *
+     * @param mainDirection (unit vector with non-negative y-component)
+     * @return new unit vector
+     */
+    protected Vector3f intersectCloudDome(Vector3f mainDirection) {
+        assert mainDirection != null;
+        assert mainDirection.isUnitVector() : mainDirection;
+        assert mainDirection.y >= 0f : mainDirection;
+
+        double cosSquared
+                = MyMath.sumOfSquares(mainDirection.x, mainDirection.z);
+        if (cosSquared == 0.0) {
+            // Special case when the main light is directly overhead.
+            return new Vector3f(0f, 1f, 0f);
+        }
+
+        float deltaY;
+        float semiMinorAxis;
+        Geometry cloudsOnlyDome = getCloudsOnlyDome();
+        if (cloudsOnlyDome == null) {
+            deltaY = 0f;
+            semiMinorAxis = 1f;
+        } else {
+            Vector3f offset = cloudsOnlyDome.getLocalTranslation();
+            assert offset.x == 0f : offset;
+            assert offset.y <= 0f : offset;
+            assert offset.z == 0f : offset;
+            deltaY = offset.y;
+
+            Vector3f scale = cloudsOnlyDome.getLocalScale();
+            assert scale.x == 1f : scale;
+            assert scale.y > 0f : scale;
+            assert scale.z == 1f : scale;
+            semiMinorAxis = scale.y;
+        }
+        /*
+         * Solve for the most positive root of a quadratic equation
+         * in w = sqrt(x^2 + z^2).  Use double precision arithmetic.
+         */
+        double cosAltitude = Math.sqrt(cosSquared);
+        double tanAltitude = mainDirection.y / cosAltitude;
+        double smaSquared = semiMinorAxis * semiMinorAxis;
+        double a = tanAltitude * tanAltitude + smaSquared;
+        assert a > 0.0 : a;
+        double b = -2.0 * deltaY * tanAltitude;
+        double c = deltaY * deltaY - smaSquared;
+        double discriminant = MyMath.discriminant(a, b, c);
+        assert discriminant >= 0.0 : discriminant;
+        double w = (-b + Math.sqrt(discriminant)) / (2.0 * a);
+
+        double distance = w / cosAltitude;
+        if (distance > 1.0) { // Squash rounding errors.
+            distance = 1.0;
+        }
+        float x = (float) (mainDirection.x * distance);
+        float y = (float) MyMath.circle(w);
+        float z = (float) (mainDirection.z * distance);
+        Vector3f result = new Vector3f(x, y, z);
+
+        assert result.isUnitVector() : result;
+        return result;
+    }
+
+    /**
+     * Apply the specified color to each cloud layer, without modification.
+     *
+     * @param cloudsColor the desired color (not null, unaffected)
+     */
+    protected void applyCloudsColor(ColorRGBA cloudsColor) {
+        assert cloudsColor != null;
+        for (int layer = 0; layer < numCloudLayers; ++layer) {
+            cloudLayers[layer].setColor(cloudsColor);
+        }
+    }
+
+    /**
      * Apply a modified version of the base color to each cloud layer.
      * <p>
      * The return value is used in calculating ambient light intensity.
@@ -714,9 +810,7 @@ public class SkyControlCore extends SubtreeControl {
             }
             cloudsColor.multLocal(cloudBrightness);
         }
-        for (int layer = 0; layer < numCloudLayers; ++layer) {
-            cloudLayers[layer].setColor(cloudsColor);
-        }
+        applyCloudsColor(cloudsColor);
 
         return cloudsColor;
     }
